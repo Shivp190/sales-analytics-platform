@@ -34,6 +34,29 @@ Two roles exist by design:
 
 Init scripts only run against an empty volume; `make db-reset` recreates it.
 
+## Source layer (Phase 2)
+
+`ingestion/generate/` produces the CSVs that stand in for operational systems.
+One module per concern — `reference`, `products`, `customers`, `orders`,
+`returns`, `dirty`, `writer` — with `config.py` owning the seed, the scale, and
+the named random streams.
+
+Two decisions shape everything downstream:
+
+**Customer history is a forward change log.** `customers.csv` records state *as at
+signup*; `customer_changes.csv` records every later segment or territory move.
+State as-of any date is the signup row plus the changes up to that date. This is
+what lets Phase 5 replay the timeline so `dbt snapshot` builds genuine SCD2
+history — loading a single batch once would give every customer exactly one
+version, and the SCD2 tests would pass while proving nothing.
+
+**Prices are a local price book, not an FX conversion.** Products are priced in
+USD; each country has a fixed multiplier producing round local prices, and order
+lines are written in local currency only. The generator never bakes in an
+exchange rate, so converting to USD is genuinely the warehouse's job, using the
+real ECB rate for the order date from the Frankfurter extract. A price book that
+drifts from spot FX is also how multi-country pricing behaves in practice.
+
 ## Principles
 
 - Raw is immutable and reloadable; all cleaning happens in dbt.

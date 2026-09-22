@@ -13,8 +13,8 @@ COMPOSE ?= docker compose
 PG_SERVICE ?= postgres
 PG_CONTAINER ?= sales_analytics_pg
 
-.PHONY: help install check-env up down psql db-check db-reset generate ingest \
-        dbt-build test lint format docs all clean
+.PHONY: help install check-env up down psql db-check db-reset generate \
+        generate-small generate-late ingest dbt-build test lint format docs all clean
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -55,8 +55,14 @@ db-reset: check-env  ## Destroy the database volume and re-initialise from scrat
 	$(COMPOSE) down -v
 	$(MAKE) up
 
-generate:  ## Generate synthetic CSVs into data/raw (Phase 2)
-	@echo "TODO(Phase 2): uv run ingest generate"
+generate: ## Generate the full-scale synthetic dataset into data/raw
+	$(UV) run ingest generate --force
+
+generate-small: ## Generate a CI-sized dataset (5% scale)
+	$(UV) run ingest generate --scale 0.05 --force
+
+generate-late: ## Generate with a withheld late-arriving delta batch
+	$(UV) run ingest generate --late-batch --force
 
 ingest:  ## Load CSVs + FX rates into the raw schema (Phase 3)
 	@echo "TODO(Phase 3): uv run ingest all"
