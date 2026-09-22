@@ -1,0 +1,67 @@
+[project]
+name = "sales-analytics-platform"
+version = "0.1.0"
+description = "End-to-end sales analytics platform: synthetic + API data -> Postgres -> dbt warehouse -> Power BI"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "psycopg[binary]>=3.2",
+    "sqlalchemy>=2.0",
+    "pandas>=2.2",
+    "faker>=30.0",
+    "numpy>=2.0",
+    "httpx>=0.27",
+    "typer>=0.12",
+    "python-dotenv>=1.0",
+]
+
+[project.scripts]
+ingest = "ingestion.cli:app"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-cov>=5.0",
+    "ruff>=0.6",
+    "sqlfluff>=3.2",
+    "pre-commit>=3.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ingestion"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["warehouse/dbt_packages", "warehouse/target"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle errors
+    "W",    # pycodestyle warnings
+    "F",    # pyflakes
+    "I",    # isort
+    "B",    # flake8-bugbear
+    "UP",   # pyupgrade
+    "N",    # pep8-naming
+    "SIM",  # flake8-simplify
+    "PTH",  # flake8-use-pathlib
+    "RUF",
+]
+ignore = [
+    "B008",  # typer uses function calls in argument defaults
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q --strict-markers"
+markers = [
+    "integration: requires a live Postgres instance",
+]

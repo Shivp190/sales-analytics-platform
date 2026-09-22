@@ -1,0 +1,37 @@
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Generated data (keep the directory, drop its contents)
+data/raw/*
+!data/raw/.gitkeep
+data/*.csv
+
+# dbt
+warehouse/target/
+warehouse/dbt_packages/
+warehouse/logs/
+warehouse/.user.yml
+logs/
+
+# Power BI
+bi/powerbi/**/.pbi/
+*.pbix
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
