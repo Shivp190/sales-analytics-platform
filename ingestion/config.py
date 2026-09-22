@@ -7,7 +7,7 @@ Values come from the process environment, seeded from a local ``.env`` file
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -46,18 +46,29 @@ class PostgresSettings:
     def dsn(self) -> str:
         return f"postgresql://{self.user}:{self.password}@{self.host}:{self.port}/{self.database}"
 
+    def as_user(self, user: str, password: str) -> PostgresSettings:
+        """Same database, different credentials (e.g. the read-only ``bi_reader``)."""
+        return replace(self, user=user, password=password)
+
 
 @dataclass(frozen=True)
 class Settings:
     """Top-level ingestion settings."""
 
     postgres: PostgresSettings
+    bi_reader_user: str
+    bi_reader_password: str
     raw_data_dir: Path
     generator_seed: int
     generator_scale: float
     fx_api_base_url: str
     fx_base_currency: str
     log_level: str
+
+    @property
+    def bi_reader_postgres(self) -> PostgresSettings:
+        """Connection settings for the read-only role Power BI uses."""
+        return self.postgres.as_user(self.bi_reader_user, self.bi_reader_password)
 
     @classmethod
     def from_env(cls) -> Settings:
@@ -66,6 +77,8 @@ class Settings:
             raw_dir = REPO_ROOT / raw_dir
         return cls(
             postgres=PostgresSettings.from_env(),
+            bi_reader_user=_env("BI_READER_USER", "bi_reader"),
+            bi_reader_password=_env("BI_READER_PASSWORD", ""),
             raw_data_dir=raw_dir,
             generator_seed=int(_env("GENERATOR_SEED", "42")),
             generator_scale=float(_env("GENERATOR_SCALE", "1.0")),

@@ -9,8 +9,12 @@ endif
 
 UV ?= uv
 DBT ?= $(UV) run --directory warehouse dbt
+COMPOSE ?= docker compose
+PG_SERVICE ?= postgres
+PG_CONTAINER ?= sales_analytics_pg
 
-.PHONY: help install up down psql generate ingest dbt-build test lint format docs all clean
+.PHONY: help install check-env up down psql db-check db-reset generate ingest \
+        dbt-build test lint format docs all clean
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -20,14 +24,36 @@ install:  ## Sync the uv environment and install git hooks
 	$(UV) sync
 	$(UV) run pre-commit install
 
-up:  ## Start Postgres (Phase 1)
-	@echo "TODO(Phase 1): docker compose up -d && wait for healthcheck"
+check-env:
+	@test -f .env || { \
+		echo "error: .env not found. Run 'cp .env.example .env' and set the passwords."; \
+		exit 1; \
+	}
 
-down:  ## Stop Postgres (Phase 1)
-	@echo "TODO(Phase 1): docker compose down"
+up: check-env  ## Start Postgres and wait for the container to report healthy
+	$(COMPOSE) up -d $(PG_SERVICE)
+	@printf "waiting for %s to become healthy" $(PG_CONTAINER)
+	@for _ in $$(seq 1 60); do \
+		status=$$(docker inspect -f '{{.State.Health.Status}}' $(PG_CONTAINER) 2>/dev/null || echo missing); \
+		if [ "$$status" = "healthy" ]; then echo " ok"; exit 0; fi; \
+		if [ "$$status" = "missing" ]; then echo " container not found"; exit 1; fi; \
+		printf "."; sleep 2; \
+	done; \
+	echo " timed out"; $(COMPOSE) logs --tail=50 $(PG_SERVICE); exit 1
 
-psql:  ## Open a psql shell against the dev database (Phase 1)
-	@echo "TODO(Phase 1): docker compose exec postgres psql -U $$POSTGRES_USER -d $$POSTGRES_DB"
+down: check-env  ## Stop Postgres (keeps the named volume)
+	$(COMPOSE) down
+
+psql: check-env  ## Open a psql shell against the dev database
+	$(COMPOSE) exec $(PG_SERVICE) psql -U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)"
+
+db-check: check-env  ## Verify schemas, bi_reader role, and its grants
+	@$(COMPOSE) exec -T $(PG_SERVICE) psql -v ON_ERROR_STOP=1 -v bi_user="$(BI_READER_USER)" \
+		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" < docker/checks/db_check.sql
+
+db-reset: check-env  ## Destroy the database volume and re-initialise from scratch
+	$(COMPOSE) down -v
+	$(MAKE) up
 
 generate:  ## Generate synthetic CSVs into data/raw (Phase 2)
 	@echo "TODO(Phase 2): uv run ingest generate"
