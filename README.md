@@ -4,7 +4,7 @@ End-to-end analytics engineering project: deterministic synthetic sales data plu
 ingested with Python into PostgreSQL, modelled into a dimensional warehouse with dbt, tested for
 data quality, and surfaced in a Power BI executive dashboard.
 
-> Status: **Phase 2 — synthetic data generator**. See [PLAN.md](PLAN.md) for the full build plan.
+> Status: **Phase 3 — ingestion**. See [PLAN.md](PLAN.md) for the full build plan.
 
 ## Architecture
 
@@ -110,6 +110,53 @@ casing, late-arriving records. Every one is recorded in
 exact affected row ids, in `data/raw/_injection_manifest.json`, so Phase 4 can
 reconcile its rejected-row counts automatically instead of by inspection.
 
+## Ingestion
+
+`make ingest` loads every CSV plus live ECB exchange rates into the `raw` schema —
+about **268k rows** in ~5 seconds.
+
+```bash
+make ingest          # CSVs + FX in one batch
+make ingest-csv      # CSVs only
+make ingest-fx       # FX rates only
+uv run ingest csv --as-of 2024-06-30      # customer state at a point in time
+uv run ingest csv --include-delta         # also load the late-arriving batch
+```
+
+**Raw is a faithful copy.** Every source column lands as `text`, uncast and
+uncleaned, alongside three metadata columns — `_loaded_at`, `_source_file`,
+`_batch_id` — so any row traces back to the file and batch that produced it. All
+cleaning is dbt's job.
+
+**Loads are idempotent.** Each load deletes the rows previously loaded from the
+same `_source_file` and copies the file again, in one transaction. Rerunning
+`make ingest` leaves every row count unchanged. Scoping the delete to the source
+file rather than truncating is what lets one table hold several files — `orders.csv`
+and the late-arriving `orders_late.csv` coexist, and reloading either leaves the
+other alone.
+
+**Customer state is replayed, not copied.** `raw.customers` is materialised from
+`customers.csv` (state at signup) plus `customer_changes.csv` applied forward.
+`--as-of DATE` stops the replay early, which is how Phase 5 walks the timeline so
+`dbt snapshot` builds genuine SCD2 history.
+
+**FX rates come from the live API.** The Frankfurter client fetches ECB reference
+rates a year at a time, retrying transport failures, timeouts, 429 and 5xx with
+exponential backoff — but never a 4xx, which is a bad request rather than a
+transient fault. The ECB publishes on **business days only**, so `raw.fx_rates`
+has weekend and holiday gaps by design; forward-filling onto a daily spine is
+staging's job.
+
+**Every load is audited.** `audit.load_log` records one row per table per batch
+with row count, status, duration, and any error. It writes on its own
+autocommitting connection, so a failed load's record survives the rollback of the
+data transaction that failed.
+
+```sql
+select batch_id, table_name, row_count, status, duration_seconds
+from audit.load_log order by load_id desc limit 10;
+```
+
 ## Repo layout
 
 ```
@@ -135,6 +182,7 @@ data/raw/      generated CSVs (gitignored)
 | `make generate-small` | Generate a 5%-scale dataset for CI |
 | `make generate-late` | Generate with a withheld late-arriving batch |
 | `make ingest` | Load CSVs + FX rates into `raw` |
+| `make ingest-csv` / `make ingest-fx` | Load one source only |
 | `make dbt-build` | `dbt build` (models + tests + snapshots) |
 | `make test` | ruff + sqlfluff + pytest (+ dbt build) |
 | `make docs` | `dbt docs generate` |

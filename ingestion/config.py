@@ -63,6 +63,7 @@ class Settings:
     generator_scale: float
     fx_api_base_url: str
     fx_base_currency: str
+    fx_quote_currencies: tuple[str, ...]
     log_level: str
 
     @property
@@ -82,7 +83,12 @@ class Settings:
             raw_data_dir=raw_dir,
             generator_seed=int(_env("GENERATOR_SEED", "42")),
             generator_scale=float(_env("GENERATOR_SCALE", "1.0")),
-            fx_api_base_url=_env("FX_API_BASE_URL", "https://api.frankfurter.app"),
+            fx_api_base_url=_env("FX_API_BASE_URL", "https://api.frankfurter.dev/v1"),
             fx_base_currency=_env("FX_BASE_CURRENCY", "USD"),
+            fx_quote_currencies=tuple(
+                c.strip().upper()
+                for c in _env("FX_QUOTE_CURRENCIES", "CAD,EUR,GBP,MXN").split(",")
+                if c.strip()
+            ),
             log_level=_env("LOG_LEVEL", "INFO").upper(),
         )

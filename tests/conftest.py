@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -146,3 +147,54 @@ def full_dataset(generate_into: Callable[..., Path]) -> GeneratedDataset:
     """
     target = generate_into("full", scale=1.0)
     return GeneratedDataset(dir=target, config=GeneratorConfig(seed=42, scale=1.0))
+
+
+# --- ingestion fixtures -----------------------------------------------------
+
+TEST_DATABASE_NAME = "sales_analytics_pytest"
+LOAD_TEST_SCALE = 0.02
+
+
+@pytest.fixture(scope="session")
+def test_database(settings: Settings) -> Iterator[Settings]:
+    """A throwaway database, so loader tests never touch the dev warehouse.
+
+    Loading writes to fixed table names in `raw`, so running the suite against
+    the development database would silently destroy whatever was ingested there.
+    """
+    admin_dsn = settings.postgres.dsn
+    try:
+        admin = psycopg.connect(admin_dsn, autocommit=True, connect_timeout=3)
+    except psycopg.OperationalError as exc:  # pragma: no cover - environment dependent
+        pytest.skip(f"Postgres unavailable ({exc}). Run `make up`.")
+
+    with admin:
+        admin.execute(f'drop database if exists "{TEST_DATABASE_NAME}" with (force)')
+        admin.execute(f'create database "{TEST_DATABASE_NAME}"')
+
+    test_settings = dataclasses.replace(
+        settings,
+        postgres=dataclasses.replace(settings.postgres, database=TEST_DATABASE_NAME),
+    )
+    try:
+        yield test_settings
+    finally:
+        with psycopg.connect(admin_dsn, autocommit=True) as admin:
+            admin.execute(f'drop database if exists "{TEST_DATABASE_NAME}" with (force)')
+
+
+@pytest.fixture
+def raw_db(test_database: Settings) -> Settings:
+    """Reset `raw` and `audit` before each loader test, for independence."""
+    with psycopg.connect(test_database.postgres.dsn, autocommit=True) as conn:
+        conn.execute("drop schema if exists raw cascade")
+        conn.execute("drop schema if exists audit cascade")
+        conn.execute("create schema raw")
+        conn.execute("create schema audit")
+    return test_database
+
+
+@pytest.fixture(scope="session")
+def small_source_dir(generate_into: Callable[..., Path]) -> Path:
+    """A tiny dataset on disk, including the late-arriving delta files."""
+    return generate_into("load-source", scale=LOAD_TEST_SCALE, late_batch=True)

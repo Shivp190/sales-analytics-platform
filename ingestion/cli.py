@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import logging
+from datetime import date, datetime
 from pathlib import Path
 
 import typer
@@ -115,3 +116,120 @@ def generate(
 
 if __name__ == "__main__":
     app()
+
+
+# --- Phase 3: ingestion -----------------------------------------------------
+
+DEFAULT_FX_START = date(2023, 1, 1)
+DEFAULT_FX_END = date(2026, 8, 31)
+
+
+def _parse_date(value: str | None) -> date | None:
+    if value is None:
+        return None
+    try:
+        return datetime.strptime(value, "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise typer.BadParameter(f"{value!r} is not a YYYY-MM-DD date") from exc
+
+
+def _report(result) -> None:
+    typer.echo("")
+    typer.echo(f"{'table':<24}{'loaded':>10}{'replaced':>10}{'in table':>11}")
+    typer.echo("-" * 55)
+    for table in result.tables:
+        typer.echo(
+            f"{table.table:<24}{table.rows_loaded:>10,}"
+            f"{table.rows_replaced:>10,}{table.total_rows:>11,}"
+        )
+    typer.echo("-" * 55)
+    typer.echo(f"batch {result.batch_id}: {result.total_rows_loaded:,} rows loaded")
+
+
+@app.command("csv")
+def load_csv(
+    source_dir: Path | None = typer.Option(
+        None, "--source-dir", help="Directory holding the generated CSVs."
+    ),
+    as_of: str | None = typer.Option(
+        None,
+        "--as-of",
+        help=(
+            "Materialise customer state as of this date (YYYY-MM-DD) by replaying "
+            "customer_changes.csv. Defaults to current state."
+        ),
+    ),
+    include_delta: bool = typer.Option(
+        False, "--include-delta", help="Also load orders_late.csv / order_lines_late.csv."
+    ),
+    batch_id: str | None = typer.Option(None, "--batch-id", help="Override the batch id."),
+) -> None:
+    """Load the generated CSVs into the raw schema."""
+    from ingestion.load.loaders import ingest_csvs
+
+    settings = Settings.from_env()
+    _configure_logging(settings.log_level)
+    result = ingest_csvs(
+        settings,
+        batch_id=batch_id,
+        source_dir=source_dir,
+        as_of=_parse_date(as_of),
+        include_delta=include_delta,
+    )
+    _report(result)
+
+
+@app.command("fx")
+def load_fx(
+    start: str = typer.Option(
+        DEFAULT_FX_START.isoformat(), "--start", help="First rate date (YYYY-MM-DD)."
+    ),
+    end: str = typer.Option(
+        DEFAULT_FX_END.isoformat(), "--end", help="Last rate date (YYYY-MM-DD)."
+    ),
+    batch_id: str | None = typer.Option(None, "--batch-id", help="Override the batch id."),
+) -> None:
+    """Fetch ECB reference rates from Frankfurter and load them into raw."""
+    from ingestion.load.loaders import ingest_fx
+
+    settings = Settings.from_env()
+    _configure_logging(settings.log_level)
+    result = ingest_fx(
+        settings,
+        batch_id=batch_id,
+        start=_parse_date(start),
+        end=_parse_date(end),
+    )
+    _report(result)
+
+
+@app.command("all")
+def load_all(
+    source_dir: Path | None = typer.Option(
+        None, "--source-dir", help="Directory holding the generated CSVs."
+    ),
+    as_of: str | None = typer.Option(
+        None, "--as-of", help="Materialise customer state as of this date (YYYY-MM-DD)."
+    ),
+    include_delta: bool = typer.Option(
+        False, "--include-delta", help="Also load orders_late.csv / order_lines_late.csv."
+    ),
+    start: str = typer.Option(DEFAULT_FX_START.isoformat(), "--fx-start"),
+    end: str = typer.Option(DEFAULT_FX_END.isoformat(), "--fx-end"),
+) -> None:
+    """Load CSVs and FX rates in one batch."""
+    from ingestion.load.loaders import BatchResult, ingest_csvs, ingest_fx, new_batch_id
+
+    settings = Settings.from_env()
+    _configure_logging(settings.log_level)
+    batch = new_batch_id()
+
+    csv_result = ingest_csvs(
+        settings,
+        batch_id=batch,
+        source_dir=source_dir,
+        as_of=_parse_date(as_of),
+        include_delta=include_delta,
+    )
+    fx_result = ingest_fx(settings, batch_id=batch, start=_parse_date(start), end=_parse_date(end))
+    _report(BatchResult(batch_id=batch, tables=[*csv_result.tables, *fx_result.tables]))

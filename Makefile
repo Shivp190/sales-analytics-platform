@@ -14,7 +14,8 @@ PG_SERVICE ?= postgres
 PG_CONTAINER ?= sales_analytics_pg
 
 .PHONY: help install check-env up down psql db-check db-reset generate \
-        generate-small generate-late ingest dbt-build test lint format docs all clean
+        generate-small generate-late ingest ingest-csv ingest-fx dbt-build test \
+        lint format docs all clean
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -64,8 +65,14 @@ generate-small: ## Generate a CI-sized dataset (5% scale)
 generate-late: ## Generate with a withheld late-arriving delta batch
 	$(UV) run ingest generate --late-batch --force
 
-ingest:  ## Load CSVs + FX rates into the raw schema (Phase 3)
-	@echo "TODO(Phase 3): uv run ingest all"
+ingest: check-env ## Load CSVs + FX rates into the raw schema
+	$(UV) run ingest all
+
+ingest-csv: check-env ## Load only the CSVs into the raw schema
+	$(UV) run ingest csv
+
+ingest-fx: check-env ## Fetch and load only the FX rates
+	$(UV) run ingest fx
 
 dbt-build:  ## Run dbt build (models + tests + snapshots) (Phase 4+)
 	@echo "TODO(Phase 4): $(DBT) build"

@@ -57,6 +57,32 @@ exchange rate, so converting to USD is genuinely the warehouse's job, using the
 real ECB rate for the order date from the Frankfurter extract. A price book that
 drifts from spot FX is also how multi-country pricing behaves in practice.
 
+## Raw layer (Phase 3)
+
+`ingestion/extract/` fetches from the FX API; `ingestion/load/` writes to Postgres.
+
+| Module | Responsibility |
+|---|---|
+| `extract/fx.py` | Frankfurter client: year-chunked requests, retry with exponential backoff, range filtering |
+| `load/postgres.py` | Raw table creation (all `text` + metadata), schema verification, `COPY` streaming |
+| `load/audit.py` | `audit.load_log` on a separate autocommitting connection |
+| `load/loaders.py` | Per-file idempotent loads, customer as-of materialisation, batch orchestration |
+
+Three properties hold by construction:
+
+**Idempotency is scoped to the source file.** A load deletes
+`where _source_file = %s` and re-copies, inside one transaction. Truncating
+instead would be simpler but would make a delta batch impossible, since loading
+`orders_late.csv` would wipe `orders.csv`.
+
+**Failures are visible.** The audit connection autocommits independently of the
+data transaction, so a load that rolls back still leaves a `failed` row with its
+error. Logging on the data connection would record only successes.
+
+**Raw keeps the API's gaps.** ECB rates exist for business days only. Those gaps
+are preserved rather than filled at load time, because filling is a modelling
+decision that belongs in `stg_fx_rates`, where it is visible and testable.
+
 ## Principles
 
 - Raw is immutable and reloadable; all cleaning happens in dbt.
