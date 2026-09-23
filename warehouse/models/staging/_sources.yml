@@ -6,7 +6,8 @@ sources:
     schema: raw
     description: >
       Landing zone. Every column is text exactly as the source produced it,
-      plus _loaded_at, _source_file and _batch_id. Nothing here is cleaned.
+      plus _loaded_at, _source_file, _batch_id and _source_row_number.
+      Nothing here is cleaned.
     loaded_at_field: _loaded_at
     freshness:
       warn_after: {count: 24, period: hour}

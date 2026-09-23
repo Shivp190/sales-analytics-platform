@@ -90,9 +90,10 @@ def test_every_raw_column_is_text_plus_metadata(raw_db, small_source_dir) -> Non
             where table_schema = 'raw' and table_name = 'order_lines'
             """
         ).fetchall()
-    assert columns[-3:] == list(METADATA_COLUMNS)
+    assert columns[-len(METADATA_COLUMNS) :] == list(METADATA_COLUMNS)
     by_name = dict(types)
     assert by_name["_loaded_at"] == "timestamp with time zone"
+    assert by_name["_source_row_number"] == "integer"
     source_columns = [c for c in columns if c not in METADATA_COLUMNS]
     assert {by_name[c] for c in source_columns} == {"text"}
 
@@ -354,3 +355,58 @@ def test_batch_ids_are_timestamped_and_sortable() -> None:
 def test_fx_rate_row_is_text() -> None:
     rate = FxRate(date(2023, 1, 2), "USD", "CAD", 1.3579)
     assert rate.as_row() == ("2023-01-02", "USD", "CAD", "1.3579")
+
+
+def test_source_row_numbers_are_dense_and_one_based(raw_db, small_source_dir) -> None:
+    """The dedupe tiebreaker is only meaningful if the numbering is complete."""
+    ingest_csvs(raw_db, source_dir=small_source_dir)
+    with connect(raw_db) as conn:
+        low, high, total, distinct = conn.execute(
+            """
+            select min(_source_row_number), max(_source_row_number),
+                   count(*), count(distinct _source_row_number)
+            from raw.order_lines where _source_file = 'orders_late.csv'
+                or _source_file = 'order_lines.csv'
+            """
+        ).fetchone()
+    assert low == 1
+    assert high == total == distinct
+
+
+def test_row_numbers_restart_per_source_file(raw_db, small_source_dir) -> None:
+    ingest_csvs(raw_db, source_dir=small_source_dir, include_delta=True)
+    with connect(raw_db) as conn:
+        rows = conn.execute(
+            """
+            select _source_file, min(_source_row_number), max(_source_row_number), count(*)
+            from raw.orders group by 1 order by 1
+            """
+        ).fetchall()
+    assert len(rows) == 2
+    for _, low, high, total in rows:
+        assert low == 1 and high == total
+
+
+def test_audit_durations_are_never_negative(raw_db, small_source_dir) -> None:
+    """started_at and the end time must come from one clock.
+
+    The host and the Postgres container drift by a few milliseconds. Taking
+    started_at from Python and the end time from the server recorded a negative
+    duration for any table that loaded faster than the skew -- which the small
+    reference tables routinely do.
+    """
+    result = ingest_csvs(raw_db, source_dir=small_source_dir)
+    with connect(raw_db) as conn:
+        rows = conn.execute(
+            """
+            select table_name, duration_seconds, started_at, finished_at
+            from audit.load_log where batch_id = %s
+            """,
+            [result.batch_id],
+        ).fetchall()
+
+    assert rows
+    for table_name, duration, started_at, finished_at in rows:
+        assert duration is not None, table_name
+        assert duration >= 0, f"{table_name} recorded a negative duration: {duration}"
+        assert finished_at >= started_at, table_name

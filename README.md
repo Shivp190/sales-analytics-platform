@@ -124,9 +124,14 @@ uv run ingest csv --include-delta         # also load the late-arriving batch
 ```
 
 **Raw is a faithful copy.** Every source column lands as `text`, uncast and
-uncleaned, alongside three metadata columns — `_loaded_at`, `_source_file`,
-`_batch_id` — so any row traces back to the file and batch that produced it. All
-cleaning is dbt's job.
+uncleaned, alongside four metadata columns — `_loaded_at`, `_source_file`,
+`_batch_id`, `_source_row_number` — so any row traces back to the exact line of
+the file and the batch that produced it. All cleaning is dbt's job.
+
+`_source_row_number` also makes deduplication deterministic. Every row in a
+batch shares one `_loaded_at`, so ordering a dedupe on the timestamp alone is a
+total tie and the surviving row would be whatever the scan happened to yield —
+the same input could produce different numbers on different runs.
 
 **Loads are idempotent.** Each load deletes the rows previously loaded from the
 same `_source_file` and copies the file again, in one transaction. Rerunning

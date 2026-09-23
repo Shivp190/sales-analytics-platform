@@ -83,6 +83,14 @@ error. Logging on the data connection would record only successes.
 are preserved rather than filled at load time, because filling is a modelling
 decision that belongs in `stg_fx_rates`, where it is visible and testable.
 
+**Dedupe is deterministic.** Rows carry `_source_row_number`, their 1-based
+position in the source file. Every row in a batch shares one `_loaded_at`, so a
+dedupe ordered on the timestamp alone is a total tie — the surviving row would
+be whatever the scan yielded, and identical input could produce different
+numbers on different runs. Staging orders by `_loaded_at desc,
+_source_row_number asc`: newest batch wins, and within a file the earliest row
+wins, so a replayed duplicate never overrides the original.
+
 ## Staging layer (Phase 4)
 
 Eleven views in `staging`, all built from `raw` sources with freshness checks on

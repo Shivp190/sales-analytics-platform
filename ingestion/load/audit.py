@@ -11,7 +11,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
 
 import psycopg
 
@@ -56,13 +55,17 @@ class LoadLog:
         self.close()
 
     def start(self, batch_id: str, table_name: str, source_file: str | None) -> int:
+        # started_at and the duration must come from the same clock. Taking
+        # started_at from Python and the end time from the server mixes the host
+        # and container clocks, which drift by a few milliseconds -- enough to
+        # record a negative duration for a table that loads faster than the skew.
         row = self._conn.execute(
             """
             insert into audit.load_log (batch_id, table_name, source_file, status, started_at)
-            values (%s, %s, %s, 'started', %s)
+            values (%s, %s, %s, 'started', clock_timestamp())
             returning load_id
             """,
-            [batch_id, table_name, source_file, datetime.now(UTC)],
+            [batch_id, table_name, source_file],
         ).fetchone()
         return int(row[0])
 
@@ -80,9 +83,9 @@ class LoadLog:
             set status = %s,
                 row_count = %s,
                 error_message = %s,
-                finished_at = now(),
+                finished_at = clock_timestamp(),
                 duration_seconds = round(
-                    extract(epoch from (now() - started_at))::numeric, 3
+                    extract(epoch from (clock_timestamp() - started_at))::numeric, 3
                 )
             where load_id = %s
             """,

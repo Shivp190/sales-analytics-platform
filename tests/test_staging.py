@@ -285,3 +285,74 @@ def test_every_order_currency_resolves_to_a_rate(warehouse) -> None:
         """,
     )
     assert unresolved == 0
+
+
+# --- deterministic dedupe ---------------------------------------------------
+
+
+def test_dedupe_ordering_has_no_ties(warehouse) -> None:
+    """Every row in a batch shares one _loaded_at.
+
+    Ordering the dedupe on the timestamp alone is therefore a total tie, and
+    which row survives would be whatever the scan happened to yield -- so the
+    same input could produce different numbers on different runs.
+    _source_row_number breaks the tie.
+    """
+    for table, key in (
+        ("order_lines", "order_line_id"),
+        ("orders", "order_id"),
+        ("products", "product_id"),
+        ("customers", "customer_id"),
+    ):
+        tied = scalar(
+            warehouse,
+            f"""
+            select count(*) from (
+                select {key} from raw.{table}
+                group by 1
+                having count(*) > count(distinct (_loaded_at, _source_row_number))
+            ) t
+            """,
+        )
+        assert tied == 0, f"raw.{table} has rows the dedupe cannot order deterministically"
+
+
+def test_dedupe_keeps_the_first_occurrence_in_the_file(warehouse) -> None:
+    """A replayed duplicate must not override the original record."""
+    duplicated = scalar(
+        warehouse,
+        """
+        select count(*) from (
+            select order_line_id from raw.order_lines group by 1 having count(*) > 1
+        ) d
+        """,
+    )
+    assert duplicated > 0, "expected the injected duplicates to be present"
+
+    kept_earliest = scalar(
+        warehouse,
+        """
+        select count(*)
+        from staging.stg_order_lines s
+        join (
+            select order_line_id, min(_source_row_number) as first_row
+            from raw.order_lines group by 1 having count(*) > 1
+        ) d on d.order_line_id = s.order_line_id
+        join raw.order_lines r
+          on r.order_line_id = s.order_line_id
+         and r._source_row_number = d.first_row
+        """,
+    )
+    assert kept_earliest == duplicated
+
+
+def test_source_row_numbers_trace_back_to_the_file(warehouse) -> None:
+    """Raw rows stay traceable to their line in the source CSV."""
+    low, high, total = warehouse.execute(
+        """
+        select min(_source_row_number), max(_source_row_number), count(*)
+        from raw.order_lines where _source_file = 'order_lines.csv'
+        """
+    ).fetchone()
+    assert low == 1
+    assert high == total

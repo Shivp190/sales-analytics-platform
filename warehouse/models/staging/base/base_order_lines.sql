@@ -22,8 +22,12 @@ ranked as (
     -- Replayed batches duplicate whole rows, order_line_id included.
     select
         source.*,
+        -- Newest batch wins; within a file the earliest row wins, so a
+        -- replayed duplicate never overrides the original. Ordering on
+        -- _loaded_at alone is a total tie: every row in a batch shares it.
         row_number() over (
-            partition by trim(order_line_id) order by _loaded_at desc
+            partition by trim(order_line_id)
+            order by _loaded_at desc, _source_row_number asc
         ) as row_num
     from source
 

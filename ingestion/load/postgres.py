@@ -22,7 +22,12 @@ AUDIT_SCHEMA = "audit"
 LOADED_AT = "_loaded_at"
 SOURCE_FILE = "_source_file"
 BATCH_ID = "_batch_id"
-METADATA_COLUMNS = (LOADED_AT, SOURCE_FILE, BATCH_ID)
+# Position of the row within its source file, 1-based. Every row in a batch
+# shares one _loaded_at, so without this a dedupe ordered on the timestamp
+# alone is a total tie and picks a surviving row arbitrarily -- meaning the
+# same input could produce different numbers on different runs.
+SOURCE_ROW_NUMBER = "_source_row_number"
+METADATA_COLUMNS = (LOADED_AT, SOURCE_FILE, BATCH_ID, SOURCE_ROW_NUMBER)
 
 _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
 
@@ -83,6 +88,7 @@ def ensure_raw_table(
         sql.SQL("{} timestamptz not null").format(sql.Identifier(LOADED_AT)),
         sql.SQL("{} text not null").format(sql.Identifier(SOURCE_FILE)),
         sql.SQL("{} text not null").format(sql.Identifier(BATCH_ID)),
+        sql.SQL("{} integer not null").format(sql.Identifier(SOURCE_ROW_NUMBER)),
     ]
     conn.execute(
         sql.SQL("create table {}.{} ({})").format(
@@ -136,9 +142,9 @@ def copy_rows(
 
     written = 0
     with conn.cursor() as cursor, cursor.copy(statement) as copy:
-        for row in rows:  # type: ignore[union-attr]
-            copy.write_row([*row, loaded_at, source_file, batch_id])
-            written += 1
+        for row_number, row in enumerate(rows, start=1):  # type: ignore[call-overload]
+            copy.write_row([*row, loaded_at, source_file, batch_id, row_number])
+            written = row_number
     return written
 
 

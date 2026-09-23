@@ -11,7 +11,7 @@ create schema if not exists kpi;
 create schema if not exists audit;
 
 comment on schema raw is
-    'Landing zone. Text-typed, as-loaded source data plus _loaded_at / _source_file / _batch_id.';
+    'Landing zone. Text-typed, as-loaded source data plus _loaded_at / _source_file / _batch_id / _source_row_number.';
 comment on schema staging is
     'dbt staging views: typed, trimmed, deduplicated, renamed. Rejected rows land in stg_*_rejected.';
 comment on schema intermediate is
