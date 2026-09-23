@@ -83,6 +83,29 @@ error. Logging on the data connection would record only successes.
 are preserved rather than filled at load time, because filling is a modelling
 decision that belongs in `stg_fx_rates`, where it is visible and testable.
 
+## Staging layer (Phase 4)
+
+Eleven views in `staging`, all built from `raw` sources with freshness checks on
+`_loaded_at`. Three patterns carry most of the weight:
+
+**Rejected rows, not dropped rows.** `base_order_lines` and `base_returns` are
+ephemeral models that type, deduplicate, and label each row with a
+`rejection_reason`. `stg_order_lines` takes the rows where that is null and
+`stg_order_lines_rejected` takes the rest, so the two can never disagree about
+what counts as bad, and the volume of bad data stays measurable.
+
+**The rejection cascade.** A return whose originating line was rejected cannot be
+attributed to a sale, so it is rejected too. This is not an injected defect — it
+is the downstream consequence of one, and without an explicit rule it would
+surface later as an unexplained referential failure in the fact layer.
+
+**The FX spine.** `stg_fx_rates` carries each currency's last published rate
+forward onto every calendar day and adds the base currency at par. Postgres has
+no `ignore nulls` window frame, so the carry-forward uses a running count of
+non-null rates as a group id and takes the first value in each group. The spine
+starts 45 days before the warehouse window so the fill has something to seed
+from — 2023-01-01 is a holiday with no rate of its own.
+
 ## Principles
 
 - Raw is immutable and reloadable; all cleaning happens in dbt.

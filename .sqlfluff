@@ -1,15 +1,26 @@
 [sqlfluff]
 dialect = postgres
-# Switched to the dbt templater in Phase 4, once warehouse/ is a real dbt project.
-templater = jinja
+templater = dbt
 max_line_length = 120
-exclude_rules = RF04
+# RF04: keyword-like identifiers. `region`, `rate`, and `source_file` are the
+#       business's own vocabulary and read worse renamed.
+# RF03: demands table-qualifying every column in single-table selects. Staging
+#       models are single-table by definition, so this is pure noise there.
+# ST06: demands plain columns before expressions. Staging models are almost
+#       entirely expressions, and grouping columns by meaning beats sorting
+#       them by whether they happen to be wrapped in a function.
+exclude_rules = RF04,RF03,ST06
+
+[sqlfluff:templater:dbt]
+project_dir = warehouse
+profiles_dir = warehouse
+target = dev
 
 [sqlfluff:indentation]
 tab_space_size = 4
 indented_joins = false
 indented_ctes = false
-allow_implicit_indents = true
+implicit_indents = allow
 
 [sqlfluff:rules:capitalisation.keywords]
 capitalisation_policy = lower

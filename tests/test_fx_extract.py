@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import date
+from datetime import date, timedelta
 
 import httpx
 import pytest
@@ -234,3 +234,30 @@ def test_backoff_grows_exponentially_between_attempts() -> None:
         client.fetch_range(date(2023, 1, 1), date(2023, 1, 4))
     # One sleep fewer than attempts: the last failure raises instead of waiting.
     assert delays == [0.5, 1.0, 2.0]
+
+
+def test_multi_year_ranges_do_not_duplicate_year_boundary_rates() -> None:
+    """Each chunk must be filtered to its own bounds.
+
+    The API answers a range opening on a non-business day from the preceding
+    business day. That seed row belongs to the previous chunk, so filtering on
+    the overall range instead of the chunk's would emit it twice -- once per
+    chunk -- duplicating the last business day of every year.
+    """
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        start_str, end_str = str(request.url).rsplit("/", 1)[1].split("?")[0].split("..")
+        start, end = date.fromisoformat(start_str), date.fromisoformat(end_str)
+        # Seed row from before the requested range, as the real API does.
+        rates = {(start - timedelta(days=2)).isoformat(): {"CAD": 1.30}}
+        rates[start.isoformat()] = {"CAD": 1.31}
+        rates[end.isoformat()] = {"CAD": 1.32}
+        return httpx.Response(200, json={"base": "USD", "rates": rates})
+
+    with make_client(handler) as client:
+        client.quote_currencies = ["CAD"]
+        rates = client.fetch_range(date(2023, 1, 1), date(2025, 12, 31))
+
+    keys = [(r.rate_date, r.quote_currency) for r in rates]
+    assert len(keys) == len(set(keys)), "year-boundary rates were returned twice"
+    assert all(date(2023, 1, 1) <= r.rate_date <= date(2025, 12, 31) for r in rates)

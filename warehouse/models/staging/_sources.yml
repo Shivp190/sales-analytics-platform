@@ -1,0 +1,76 @@
+version: 2
+
+sources:
+  - name: raw
+    database: "{{ env_var('POSTGRES_DB', 'sales_analytics') }}"
+    schema: raw
+    description: >
+      Landing zone. Every column is text exactly as the source produced it,
+      plus _loaded_at, _source_file and _batch_id. Nothing here is cleaned.
+    loaded_at_field: _loaded_at
+    freshness:
+      warn_after: {count: 24, period: hour}
+      error_after: {count: 7, period: day}
+
+    tables:
+      - name: regions
+        description: "Sales territory hierarchy: country, region, territory, currency."
+        columns:
+          - name: territory_id
+            description: Natural key of the sales territory.
+            tests: [not_null]
+
+      - name: products
+        description: Product catalogue. Category and brand carry injected casing defects.
+        columns:
+          - name: product_id
+            tests: [not_null]
+
+      - name: product_price_history
+        description: List price and unit cost per product, with a validity range.
+        columns:
+          - name: product_id
+            tests: [not_null]
+
+      - name: customers
+        description: >
+          Customer state materialised by the loader from customers.csv plus
+          customer_changes.csv applied forward, optionally as of a past date.
+        columns:
+          - name: customer_id
+            tests: [not_null, unique]
+
+      - name: customer_changes
+        description: Forward change log of customer segment and territory moves.
+        columns:
+          - name: change_id
+            tests: [not_null, unique]
+
+      - name: orders
+        description: Order headers. May hold both the main file and a late-arriving delta.
+        columns:
+          - name: order_id
+            tests: [not_null]
+
+      - name: order_lines
+        description: >
+          Order lines. Carries injected duplicates, negative quantities, and
+          product ids that do not exist in the catalogue.
+        columns:
+          - name: order_line_id
+            tests: [not_null]
+
+      - name: returns
+        description: Returned order lines, linked to the originating sale line.
+        columns:
+          - name: return_id
+            tests: [not_null, unique]
+
+      - name: fx_rates
+        description: >
+          ECB reference rates from Frankfurter. Business days only — weekend and
+          holiday gaps are preserved here and filled in stg_fx_rates.
+        freshness: null
+        columns:
+          - name: rate_date
+            tests: [not_null]

@@ -1,0 +1,485 @@
+version: 2
+
+models:
+  # --- reference -----------------------------------------------------------
+  - name: stg_regions
+    description: Sales territory hierarchy, one row per territory.
+    columns:
+      - name: territory_id
+        description: Natural key of the sales territory.
+        tests:
+          - not_null
+          - unique
+      - name: sales_territory
+        description: Territory name, the finest level of the geography.
+      - name: country_code
+        description: ISO-style country code, upper-cased.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['US', 'CA', 'MX', 'UK', 'DE']
+      - name: region
+        description: Continental grouping the country rolls up to.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['North America', 'Latin America', 'EMEA']
+      - name: currency_code
+        description: Currency orders in this territory are priced in.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['USD', 'CAD', 'MXN', 'GBP', 'EUR']
+  - name: stg_products
+    description: >
+      Product catalogue, deduplicated on product_id. Category, subcategory and
+      brand are trimmed and re-cased, repairing the injected text defects that
+      would otherwise fragment every group-by.
+    columns:
+      - name: product_id
+        description: Natural key of the product.
+        tests:
+          - not_null
+          - unique
+      - name: product_name
+        description: Display name.
+        tests:
+          - not_null
+      - name: category
+        description: Top-level category, normalised.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Electronics', 'Apparel', 'Furniture', 'Accessories', 'Office Supplies']
+      - name: subcategory
+        description: Category subdivision, normalised.
+        tests:
+          - not_null
+      - name: brand
+        description: Brand, normalised.
+        tests:
+          - not_null
+      - name: launch_date
+        description: Date the product became available.
+        tests:
+          - not_null
+      - name: is_active
+        description: Whether the product is still sold.
+        tests:
+          - not_null
+
+  - name: stg_product_price_history
+    description: >
+      List price and unit cost per product over time, as a [valid_from,
+      valid_to) range. The fact layer values COGS at the cost in force on the
+      order date, so this is the authoritative price timeline.
+    columns:
+      - name: product_id
+        description: Product the price period belongs to.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: valid_from
+        description: First date this price applies, inclusive.
+        tests:
+          - not_null
+      - name: valid_to
+        description: First date this price no longer applies; 9999-12-31 when open-ended.
+        tests:
+          - not_null
+      - name: list_price_usd
+        description: List price in USD.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: unit_cost_usd
+        description: Unit cost in USD, always below list price.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: change_reason
+        description: Why the price changed.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.expression_is_true:
+          name: stg_product_price_history_cost_below_price
+          arguments:
+            expression: unit_cost_usd < list_price_usd
+  - name: stg_customers
+    description: >
+      Customer state as loaded, deduplicated on customer_id. Emails are trimmed
+      and lower-cased, and blanks become null so a missing email is missing
+      rather than empty. Reflects the --as-of date the loader was run with.
+    columns:
+      - name: customer_id
+        description: Natural key of the customer.
+        tests:
+          - not_null
+          - unique
+      - name: first_name
+        description: Given name, trimmed.
+      - name: last_name
+        description: Family name, trimmed.
+      - name: email
+        description: >
+          Lower-cased email. Null for customers imported without one — about
+          1.5% of the base by design, so this warns rather than errors.
+        tests:
+          - unique
+          - not_null:
+              config:
+                severity: warn
+      - name: company_name
+        description: Company, for business segments only; null for consumers.
+      - name: signup_date
+        description: Date the customer signed up.
+        tests:
+          - not_null
+      - name: segment
+        description: Consumer, SMB, or Enterprise.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Consumer', 'SMB', 'Enterprise']
+      - name: acquisition_channel
+        description: How the customer was acquired.
+        tests:
+          - not_null
+      - name: territory_id
+        description: Sales territory the customer belongs to.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_regions')
+                field: territory_id
+      - name: country_code
+        description: Country the customer belongs to.
+        tests:
+          - not_null
+
+  - name: stg_customer_changes
+    description: >
+      Forward change log of segment and territory moves. Replaying it is how the
+      snapshot layer reconstructs SCD2 history.
+    columns:
+      - name: change_id
+        description: Natural key of the change event.
+        tests:
+          - not_null
+          - unique
+      - name: customer_id
+        description: Customer that changed.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+      - name: changed_at
+        description: Date the change took effect.
+        tests:
+          - not_null
+      - name: field_name
+        description: Which attribute changed.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['segment', 'territory_id']
+      - name: old_value
+        description: Value before the change.
+        tests:
+          - not_null
+      - name: new_value
+        description: Value after the change.
+        tests:
+          - not_null
+
+  # --- transactions --------------------------------------------------------
+  - name: stg_orders
+    description: >
+      Order headers, deduplicated on order_id, with the territory and currency
+      in force on the order date. Flags records that arrived late.
+    columns:
+      - name: order_id
+        description: Natural key of the order.
+        tests:
+          - not_null
+          - unique
+      - name: customer_id
+        description: Customer that placed the order.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+      - name: order_date
+        description: Date the order was placed.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: "cast('{{ var('warehouse_start_date') }}' as date)"
+                max_value: "cast('{{ var('warehouse_end_date') }}' as date)"
+      - name: order_timestamp
+        description: Timestamp the order was placed.
+        tests:
+          - not_null
+      - name: record_created_at
+        description: When the record reached the source system.
+        tests:
+          - not_null
+      - name: territory_id
+        description: Sales territory as of the order date.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_regions')
+                field: territory_id
+      - name: currency_code
+        description: Currency the order's line amounts are denominated in.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['USD', 'CAD', 'MXN', 'GBP', 'EUR']
+      - name: order_channel
+        description: Channel the order came through.
+        tests:
+          - not_null
+      - name: discount_pct
+        description: Order-level discount as a fraction of gross.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: order_status
+        description: Order lifecycle status.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['completed', 'shipped', 'cancelled']
+      - name: record_lag_days
+        description: Days between the order date and the record landing.
+      - name: is_late_arriving
+        description: >
+          True when the record landed more than the configured threshold after
+          the order date. The incremental fact load must still pick these up.
+        tests:
+          - not_null
+
+  - name: stg_order_lines
+    description: >
+      Order lines that passed every hard rule, deduplicated on order_line_id.
+      Rows that failed are in stg_order_lines_rejected, not dropped.
+    columns:
+      - name: order_line_id
+        description: Natural key of the order line.
+        tests:
+          - not_null
+          - unique
+      - name: order_id
+        description: Order the line belongs to.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: line_number
+        description: Position of the line within its order.
+        tests:
+          - not_null
+      - name: product_id
+        description: Product sold. Guaranteed to resolve — orphans are rejected.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: quantity
+        description: Units sold. Always positive — non-positive rows are rejected.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: unit_price_local
+        description: Unit price in the order's local currency.
+        tests:
+          - not_null
+      - name: gross_amount_local
+        description: quantity * unit_price, before discount, in local currency.
+        tests:
+          - not_null
+      - name: discount_amount_local
+        description: Discount applied to the line, in local currency.
+        tests:
+          - not_null
+      - name: net_amount_local
+        description: Gross less discount, in local currency.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.expression_is_true:
+          name: stg_order_lines_net_reconciles_to_gross_less_discount
+          arguments:
+            expression: net_amount_local = gross_amount_local - discount_amount_local
+  - name: stg_order_lines_rejected
+    description: >
+      Order lines that failed a hard rule, kept so the volume of bad data stays
+      measurable. Counts here reconcile exactly to the generator's injection
+      manifest — see tests/test_staging.py.
+    columns:
+      - name: order_line_id
+        description: Natural key of the rejected line.
+        tests:
+          - not_null
+      - name: rejection_reason
+        description: Which hard rule the row failed.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['negative_quantity', 'orphan_product_id']
+  - name: stg_returns
+    description: >
+      Returns whose originating order line survived staging. Returns against a
+      rejected line are in stg_returns_rejected.
+    columns:
+      - name: return_id
+        description: Natural key of the return.
+        tests:
+          - not_null
+          - unique
+      - name: order_line_id
+        description: Order line being returned.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_order_lines')
+                field: order_line_id
+      - name: order_id
+        description: Order the returned line belongs to.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_orders')
+                field: order_id
+      - name: return_date
+        description: Date the return was recorded.
+        tests:
+          - not_null
+      - name: returned_quantity
+        description: Units returned, never more than were sold.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: refund_amount_local
+        description: Refund in the order's local currency.
+        tests:
+          - not_null
+      - name: reason_code
+        description: Why the item came back.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - damaged_in_transit
+                  - wrong_item_shipped
+                  - not_as_described
+                  - no_longer_needed
+                  - quality_issue
+                  - late_delivery
+      - name: item_condition
+        description: Condition the item came back in.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['unopened', 'opened', 'used', 'damaged']
+  - name: stg_returns_rejected
+    description: >
+      Returns that cannot be attributed to a surviving sale. Not an injected
+      defect in itself — the downstream consequence of one, which would
+      otherwise surface as an unexplained referential failure in the facts.
+    columns:
+      - name: return_id
+        description: Natural key of the rejected return.
+        tests:
+          - not_null
+          - unique
+      - name: rejection_reason
+        description: Which hard rule the row failed.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['orphan_order_line_id', 'non_positive_returned_quantity']
+  - name: stg_fx_rates
+    description: >
+      A complete daily FX spine. The ECB publishes on business days only, so
+      each currency's last published rate is carried forward onto weekends and
+      holidays, and the base currency is added at par. Without this, joining
+      rates to orders would silently drop about two days in seven.
+    columns:
+      - name: rate_date
+        description: Calendar date the rate applies to.
+        tests:
+          - not_null
+      - name: base_currency
+        description: Currency rates are quoted from.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['USD']
+      - name: quote_currency
+        description: Currency rates are quoted into.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['USD', 'CAD', 'MXN', 'GBP', 'EUR']
+      - name: rate
+        description: Units of quote currency per unit of base currency.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: is_carried_forward
+        description: True when the rate was carried from an earlier business day.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [rate_date, base_currency, quote_currency]

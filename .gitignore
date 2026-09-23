@@ -26,6 +26,8 @@ warehouse/dbt_packages/
 warehouse/logs/
 warehouse/.user.yml
 logs/
+# package-lock.yml is committed on purpose: it pins exact package versions,
+# the same reason uv.lock is committed.
 
 # Power BI
 bi/powerbi/**/.pbi/

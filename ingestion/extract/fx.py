@@ -108,7 +108,11 @@ class FrankfurterClient:
         rates: list[FxRate] = []
         for chunk_start, chunk_end in _year_chunks(start, end):
             payload = self._get_with_retries(chunk_start, chunk_end)
-            rates.extend(self._parse(payload, start, end))
+            # Filter to the chunk's own bounds, not the overall range. The API
+            # seeds a range that opens on a non-business day from the preceding
+            # business day, and that seed row belongs to the previous chunk --
+            # filtering on the overall range would return it twice.
+            rates.extend(self._parse(payload, chunk_start, chunk_end))
 
         rates.sort(key=lambda r: (r.rate_date, r.quote_currency))
         logger.info(

@@ -9,13 +9,15 @@ endif
 
 UV ?= uv
 DBT ?= $(UV) run --directory warehouse dbt
+# dbt and sqlfluff's dbt templater both read the profile from here.
+export DBT_PROFILES_DIR ?= $(CURDIR)/warehouse
 COMPOSE ?= docker compose
 PG_SERVICE ?= postgres
 PG_CONTAINER ?= sales_analytics_pg
 
 .PHONY: help install check-env up down psql db-check db-reset generate \
-        generate-small generate-late ingest ingest-csv ingest-fx dbt-build test \
-        lint format docs all clean
+        generate-small generate-late ingest ingest-csv ingest-fx dbt-deps dbt-build \
+        dbt-test freshness test lint format docs all clean
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -74,17 +76,26 @@ ingest-csv: check-env ## Load only the CSVs into the raw schema
 ingest-fx: check-env ## Fetch and load only the FX rates
 	$(UV) run ingest fx
 
-dbt-build:  ## Run dbt build (models + tests + snapshots) (Phase 4+)
-	@echo "TODO(Phase 4): $(DBT) build"
+dbt-deps: ## Install dbt packages
+	$(DBT) deps
 
-docs:  ## Generate dbt docs (Phase 4+)
-	@echo "TODO(Phase 4): $(DBT) docs generate"
+dbt-build: check-env ## Run dbt build (models + tests + snapshots)
+	$(DBT) build
+
+dbt-test: check-env ## Run dbt tests only
+	$(DBT) test
+
+freshness: check-env ## Check source freshness against _loaded_at
+	$(DBT) source freshness
+
+docs: check-env ## Generate and serve dbt docs
+	$(DBT) docs generate
 
 lint:  ## Run ruff and sqlfluff
 	$(UV) run ruff check .
 	$(UV) run ruff format --check .
 	@if compgen -G "warehouse/models/**/*.sql" > /dev/null; then \
-		$(UV) run sqlfluff lint warehouse; \
+		$(UV) run sqlfluff lint warehouse/models; \
 	else \
 		echo "sqlfluff: no models yet, skipping"; \
 	fi
@@ -93,13 +104,15 @@ format:  ## Auto-fix formatting
 	$(UV) run ruff check --fix .
 	$(UV) run ruff format .
 
-test: lint  ## Lint + pytest (+ dbt build once the warehouse exists)
+test: lint ## Lint + dbt build + pytest
+	@if [ -f warehouse/dbt_project.yml ] && [ -f .env ]; then $(DBT) build; fi
 	$(UV) run pytest
 
 all:  ## Full pipeline from an empty database
 	$(MAKE) up
 	$(MAKE) generate
 	$(MAKE) ingest
+	$(MAKE) dbt-deps
 	$(MAKE) dbt-build
 	$(MAKE) docs
 

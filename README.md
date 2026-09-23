@@ -4,7 +4,7 @@ End-to-end analytics engineering project: deterministic synthetic sales data plu
 ingested with Python into PostgreSQL, modelled into a dimensional warehouse with dbt, tested for
 data quality, and surfaced in a Power BI executive dashboard.
 
-> Status: **Phase 3 — ingestion**. See [PLAN.md](PLAN.md) for the full build plan.
+> Status: **Phase 4 — dbt staging**. See [PLAN.md](PLAN.md) for the full build plan.
 
 ## Architecture
 
@@ -157,6 +157,46 @@ select batch_id, table_name, row_count, status, duration_seconds
 from audit.load_log order by load_id desc limit 10;
 ```
 
+## Warehouse — staging
+
+`make dbt-build` builds 11 staging views and runs 120 tests.
+
+```bash
+make dbt-deps      # install dbt_utils, dbt_expectations, dbt_date
+make dbt-build     # models + tests
+make freshness     # source freshness against _loaded_at
+make docs          # dbt docs
+```
+
+Staging casts every raw text column to its real type, trims and re-cases text,
+deduplicates on the natural key, and splits rows that fail a hard rule into a
+`_rejected` model rather than dropping them.
+
+| Concern | Handling |
+|---|---|
+| Duplicate rows | Deduplicated on the natural key, keeping the most recent `_loaded_at` |
+| Casing / whitespace | Trimmed and normalised — raw fragments 5 product categories into 20+ |
+| Blank emails | Become `null`, tested at **warn** severity since ~1.5% are missing by design |
+| Negative quantities | → `stg_order_lines_rejected` |
+| Orphan product ids | → `stg_order_lines_rejected` |
+| Returns against a rejected line | → `stg_returns_rejected` (the cascade) |
+| FX business-day gaps | Carried forward onto a full daily spine, with `is_carried_forward` |
+
+**Rejected rows reconcile to the manifest.** `tests/test_staging.py` asserts the
+`_rejected` models contain exactly the row ids the generator recorded in
+`_injection_manifest.json` — not just matching counts, the same rows — and that
+clean + rejected equals the distinct raw count, so nothing vanishes silently.
+
+```
+negative_quantity  716   orphan_product_id  538   (manifest: 716 / 538)
+raw 179,970 -> 179,075 distinct -> 177,821 clean + 1,254 rejected
+```
+
+**The FX spine is the load-bearing bit.** The ECB publishes on business days
+only, so `raw.fx_rates` covers 938 of 1,339 days. `stg_fx_rates` carries each
+currency's last rate forward onto every calendar day and adds USD at par —
+without it, roughly two days in seven of revenue would lose its exchange rate.
+
 ## Repo layout
 
 ```
@@ -183,7 +223,9 @@ data/raw/      generated CSVs (gitignored)
 | `make generate-late` | Generate with a withheld late-arriving batch |
 | `make ingest` | Load CSVs + FX rates into `raw` |
 | `make ingest-csv` / `make ingest-fx` | Load one source only |
+| `make dbt-deps` | Install dbt packages |
 | `make dbt-build` | `dbt build` (models + tests + snapshots) |
+| `make freshness` | Source freshness on `_loaded_at` |
 | `make test` | ruff + sqlfluff + pytest (+ dbt build) |
 | `make docs` | `dbt docs generate` |
 | `make all` | Full pipeline from an empty DB |
@@ -199,6 +241,8 @@ data/raw/      generated CSVs (gitignored)
 
 _Filled in as phases land: pytest for ingestion, dbt schema + singular tests for the warehouse,
 dbt_expectations for distributions, and reconciliation tests between facts and cleaned staging._
+
+`make test` runs ruff, sqlfluff (dbt templater), `dbt build`, and pytest.
 
 Tests that need a live database are marked `integration` and **skip** (rather than fail) when
 Postgres is unreachable, so `make test` works on a clean checkout:

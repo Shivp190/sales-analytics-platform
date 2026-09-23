@@ -120,7 +120,9 @@ if __name__ == "__main__":
 
 # --- Phase 3: ingestion -----------------------------------------------------
 
-DEFAULT_FX_START = date(2023, 1, 1)
+# Starts before the order window so staging's forward-fill has a rate to carry
+# onto 2023-01-01, which is a public holiday with no published rate.
+DEFAULT_FX_START = date(2022, 12, 1)
 DEFAULT_FX_END = date(2026, 8, 31)
 
 

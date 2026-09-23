@@ -10,7 +10,7 @@ reconciled against this manifest automatically rather than by inspection.
 
 - Seed: `42`
 - Scale: `0.02`
-- Generated at: `2026-09-22T18:03:33-05:00`
+- Generated at: `2026-09-22T19:05:30-05:00`
 - Rows affected: **81** of 6,866 (**1.18%**)
 
 ## Summary
