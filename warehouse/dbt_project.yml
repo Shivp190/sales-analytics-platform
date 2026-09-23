@@ -32,7 +32,14 @@ vars:
 models:
   sales_analytics:
     staging:
-      +materialized: view
+      # Tables, not views. The dedupe models filter on `row_num = 1` after a
+      # row_number() window, and Postgres cannot estimate selectivity through a
+      # window function: it guessed 4 rows for stg_order_lines (really 177,821)
+      # and picked a nested loop, turning the order-line-to-order join the facts
+      # need into a 300-second query that runs in 0.35s as a hash join. Real
+      # tables give the planner real statistics. Views here are the dbt default
+      # and the reason this is spelled out.
+      +materialized: table
       +schema: staging
       base:
         # Shared typing/dedupe logic, inlined into the models that split clean

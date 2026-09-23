@@ -8,10 +8,10 @@
 |---|---|---|---|
 | Source | — | synthetic generator + Frankfurter FX API | 2 |
 | Raw | `raw` | Python loaders (text-typed, as-is, with load metadata) | 3 |
-| Staging | `staging` | dbt views: cast, trim, dedupe, rename, reject bad rows | 4 |
+| Staging | `staging` | dbt tables: cast, trim, dedupe, rename, reject bad rows | 4 |
 | Snapshots | `snapshots` | dbt snapshots: SCD2 history of the raw feeds, built by replay | 5 |
 | Intermediate | `intermediate` | dbt views: reusable business logic, incl. SCD2 reconstruction | 5–6 |
-| Marts | `marts` | dbt: `dim_*` (SCD2 snapshots) and `fact_*` (incremental) | 5–6 |
+| Marts | `marts` | dbt: `dim_*` (SCD2, Phase 5) and `fact_*` (incremental, Phase 6) | 5–6 |
 | KPI | `kpi` | dbt: monthly KPI models + executive summary | 7 |
 | Audit | `audit` | load log and data-quality results | 3, 8 |
 | BI | — | Power BI connecting as `bi_reader` | 10 |
@@ -94,8 +94,8 @@ wins, so a replayed duplicate never overrides the original.
 
 ## Staging layer (Phase 4)
 
-Eleven views in `staging`, all built from `raw` sources with freshness checks on
-`_loaded_at`. Three patterns carry most of the weight:
+Eleven tables in `staging`, all built from `raw` sources with freshness checks
+on `_loaded_at`. Three patterns carry most of the weight:
 
 **Rejected rows, not dropped rows.** `base_order_lines` and `base_returns` are
 ephemeral models that type, deduplicate, and label each row with a
@@ -165,6 +165,62 @@ a complete date spine. `tests/test_dimensions.py` asserts what dbt cannot see:
 that version *counts* reconcile to the generator's change log once it is read the
 way replay observes it (grouped by month, changes before the first step folded
 into version one), and that every order resolves to exactly one customer version.
+
+## Fact layer (Phase 6)
+
+Two incremental facts in `marts`, both merging on their natural key.
+
+| Fact | Grain | Key | Rows |
+|---|---|---|---|
+| `fact_sales` | one per clean order line | `order_line_id` | 177,821 |
+| `fact_returns` | one per returned order line | `return_id` | 16,056 |
+
+**Dimension lookups are dated.** `dim_customer` and `dim_product` are joined on
+the natural key *and* the order date falling inside `[valid_from, valid_to)`, so
+a sale carries the segment the customer held and the cost the product carried
+that day. Valuing COGS at today's cost would restate every prior month's margin
+whenever a supplier price moved — the whole reason those dimensions are Type 2.
+`dim_region` is Type 1 and needs no date: the order already stamps the territory
+in force when it was placed.
+
+**FX is a join.** The generator prices in local currency from a fixed price book
+and never bakes in a rate, so conversion is genuinely the warehouse's job.
+`stg_fx_rates` quotes units of local per USD, so USD is local / rate. Sales
+convert at the order date; refunds convert at the **return** date, because that
+is when the cash moved. Local amounts are carried alongside so any difference
+stays inspectable.
+
+**Returns inherit the sale's keys.** Return rate is defined by order-date cohort,
+so `fact_returns` takes `customer_key`, `product_key` and `region_key` from the
+originating line rather than re-resolving them at return date — otherwise the
+numerator and denominator of that ratio sit on different dimension versions.
+`return_date_key` sits alongside `order_date_key` for return-month reporting.
+
+**Cancelled orders are facts, flagged.** All clean lines become rows carrying
+`order_status` and `is_cancelled`. The table records what happened; what counts
+as revenue is a KPI-layer decision.
+
+**The incremental predicate is the load timestamp**, not the order date — see
+[ADR-0002](adr/0002-incremental-facts-on-load-timestamp.md). Late-arriving
+records have old order dates, so a business-date filter would skip them
+silently. `make verify-incremental` proves an incremental run after a withheld
+batch lands on the same totals as a full refresh.
+
+### Why staging is tables, not views
+
+The dedupe models filter `row_num = 1` after a `row_number()` window, and
+Postgres cannot estimate selectivity through a window function: it guessed **4
+rows** for `stg_order_lines` (really 177,821) and **291** for `stg_orders`
+(really 58,186), chose a nested loop, and turned the order-line-to-order join
+the facts need into a **300-second** query. The same query is 61ms against
+tables. Views are dbt's default for staging and the reason this is written down.
+
+The change also collapsed the full `dbt build` from 2m46s to about 5 seconds,
+most of it the Phase 4 relationships tests that were paying the same cost.
+
+One consequence: `make replay` reloads `raw.customers` at each step and a view
+showed that through for free. Each replay step now rebuilds `stg_customers`
+before snapshotting.
 
 ## Principles
 

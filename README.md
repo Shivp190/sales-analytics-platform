@@ -4,7 +4,7 @@ End-to-end analytics engineering project: deterministic synthetic sales data plu
 ingested with Python into PostgreSQL, modelled into a dimensional warehouse with dbt, tested for
 data quality, and surfaced in a Power BI executive dashboard.
 
-> Status: **Phase 5 — dimensions**. See [PLAN.md](PLAN.md) for the full build plan.
+> Status: **Phase 6 — facts**. See [PLAN.md](PLAN.md) for the full build plan.
 
 ## Architecture
 
@@ -164,7 +164,7 @@ from audit.load_log order by load_id desc limit 10;
 
 ## Warehouse — staging
 
-`make dbt-build` builds 11 staging views and runs 120 tests.
+`make dbt-build` builds 11 staging tables and runs 120 tests.
 
 ```bash
 make dbt-deps      # install dbt_utils, dbt_expectations, dbt_date
@@ -273,6 +273,62 @@ resolves to exactly one customer version.
 Design rationale, alternatives, and the month-end granularity trade-off are in
 [ADR-0001](docs/adr/0001-scd2-via-replayed-snapshots.md).
 
+## Warehouse — facts
+
+Two incremental facts complete the star. `make dbt-build` now builds the whole
+warehouse and runs 321 tests in about five seconds.
+
+| Fact | Grain | Rows |
+|---|---|---|
+| `fact_sales` | one row per clean order line | 177,821 |
+| `fact_returns` | one row per returned order line | 16,056 |
+
+```
+net revenue    $276,005,990.27
+COGS           $225,958,925.44
+gross margin    $50,047,064.83   18.1%
+```
+
+That 18.1% is 29.0% gross margin less 13.3% discount, weighted toward
+low-margin Electronics. Per category the realised margin tracks the catalogue
+within a point — 48.0% against 47.3% for Accessories, 23.4% against 22.7% for
+Electronics — which is the check that COGS is valued at the right version.
+
+**Dimension lookups are dated.** `dim_customer` and `dim_product` join on the
+natural key *and* the order date inside `[valid_from, valid_to)`, so a sale
+carries the segment the customer held and the cost the product carried that day.
+That is what Phase 5's SCD2 work was for.
+
+**FX is a join, not a constant.** Sales convert at the order-date rate, refunds
+at the return-date rate — that is when the cash moved. Local amounts and the
+rate are carried alongside, so every USD figure traces back to the source.
+
+**The incremental predicate is the load timestamp.** Late-arriving records have
+old order dates, so filtering on `order_date` would skip them silently and no
+test would notice. Both facts carry `warehouse_loaded_at` instead:
+
+```bash
+make verify-incremental
+```
+
+```
+3/6 loading the withheld delta
+  orders       873 rows from orders_late.csv
+  order_lines 2682 rows from order_lines_late.csv
+4/6 incremental run
+6/6 comparing
+NOTICE: incremental run matches full refresh exactly (177821 sales rows, 16056 return rows)
+```
+
+The subtle case is returns. A return whose order line is withheld is rejected as
+an orphan by staging and keeps its *original* load timestamp throughout — on
+this dataset, 239 of them. Watching only the return's own timestamp would miss
+them forever, so `fact_returns` watches the later of the return and its sale.
+Rationale in [ADR-0002](docs/adr/0002-incremental-facts-on-load-timestamp.md).
+
+**Return rate** lands at 8.10% of units overall, ranging 6.2% (Office Supplies)
+to 11.7% (Apparel) — inside the 6–12% band the generator documents.
+
 ## Repo layout
 
 ```
@@ -301,6 +357,7 @@ data/raw/      generated CSVs (gitignored)
 | `make ingest-csv` / `make ingest-fx` | Load one source only |
 | `make replay` | Replay the loader timeline to build SCD2 snapshot history |
 | `make replay-dates` | Print the as-of dates `make replay` would walk |
+| `make verify-incremental` | Prove an incremental fact run equals a full refresh |
 | `make dbt-deps` | Install dbt packages |
 | `make dbt-build` | `dbt build` (models + tests + snapshots) |
 | `make freshness` | Source freshness on `_loaded_at` |
@@ -315,6 +372,7 @@ data/raw/      generated CSVs (gitignored)
 - [Data dictionary](docs/data_dictionary.md)
 - Architecture decision records:
   - [ADR-0001 — SCD2 history from a replayed loader timeline](docs/adr/0001-scd2-via-replayed-snapshots.md)
+  - [ADR-0002 — Incremental facts keyed on the load timestamp](docs/adr/0002-incremental-facts-on-load-timestamp.md)
 
 ## Testing strategy
 

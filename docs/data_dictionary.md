@@ -15,6 +15,20 @@ Grains and keys, as built in Phase 5.
 | `dim_region` | one row per sales territory | `region_key` = hash(`territory_id`) | SCD 1 | Territory → country → region → currency. Territory *movement* is customer history and lives on `dim_customer`. |
 | `dim_date` | one row per calendar day | `date_key` = integer `yyyymmdd` | static | Calendar and fiscal attributes, `is_weekend`, `is_holiday`, and `prior_year_date_key` for YoY joins. Mark as the date table in Power BI. |
 
+### Fact layer (`marts`)
+
+Grains and keys, as built in Phase 6. Both are incremental, merging on the
+natural key.
+
+| Model | Grain | Key | Notes |
+|---|---|---|---|
+| `fact_sales` | one row per clean order line | `sales_key` = hash(`order_line_id`) | Dimension keys resolved as of the order date. Amounts in both local currency and USD. Cancelled orders present and flagged. |
+| `fact_returns` | one row per returned order line | `return_key` = hash(`return_id`) | Inherits the originating sale's dimension keys so return rate works by order-date cohort. Refunds convert at the return date. |
+
+Both carry `warehouse_loaded_at`, the incremental high-water mark — the later of
+the row's own load timestamp and that of the record it depends on. See
+[ADR-0002](adr/0002-incremental-facts-on-load-timestamp.md).
+
 ### Conventions
 
 - **Validity ranges are half-open.** A version applies from `valid_from`
@@ -28,6 +42,9 @@ Grains and keys, as built in Phase 5.
   hashes, so the sentinel is the literal `'-1'`; `dim_date` uses integer `-1`.
   A fact whose reference does not resolve joins to it and reports as "Unknown"
   rather than dropping out of a total. `is_unknown_member` flags the row.
+- **Money is `numeric(12,2)`**, stored in USD after conversion with the
+  original local amount and the rate retained, so any figure can be traced back
+  to what the source system recorded.
 - **Fiscal years start in February** and are labelled by the year they start in:
   FY2024 runs 2024-02-01 through 2025-01-31. Set by the
   `fiscal_year_start_month` var.

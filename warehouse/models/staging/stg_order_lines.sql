@@ -1,3 +1,13 @@
+{{
+    config(
+        indexes=[
+            {'columns': ['order_line_id'], 'unique': True},
+            {'columns': ['order_id']},
+            {'columns': ['product_id']},
+        ]
+    )
+}}
+
 with base as (
 
     select * from {{ ref('base_order_lines') }}

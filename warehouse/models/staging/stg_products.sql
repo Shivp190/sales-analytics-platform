@@ -1,3 +1,7 @@
+{{
+    config(indexes=[{'columns': ['product_id'], 'unique': True}])
+}}
+
 with source as (
 
     select * from {{ source('raw', 'products') }}

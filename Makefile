@@ -17,6 +17,7 @@ PG_CONTAINER ?= sales_analytics_pg
 
 .PHONY: help install check-env up down psql db-check db-reset generate \
         generate-small generate-late ingest ingest-csv ingest-fx replay replay-dates \
+        verify-incremental \
         dbt-deps dbt-build dbt-test freshness test lint format docs all clean
 
 # Replay cadence, in months. 1 walks every month-end of the warehouse window
@@ -108,11 +109,15 @@ export REPLAY_DATES_PY
 replay-dates:  ## Print the as-of dates `make replay` would walk
 	@$(UV) run python -c "$$REPLAY_DATES_PY" $(REPLAY_START) $(REPLAY_END) $(REPLAY_STEP_MONTHS)
 
+# Each step rebuilds stg_customers before snapshotting. Staging is materialised
+# as tables (see dbt_project.yml), so unlike a view it does not show the new
+# as-of load through on its own — without the rebuild every step would snapshot
+# the same stale state and the history would be empty. Tests are excluded from
+# the per-step build; `make dbt-build` runs them once at the end.
 replay: check-env  ## Replay the loader timeline to build real SCD2 snapshot history
-	@# The snapshots read the staging views, which need not exist yet on a fresh
-	@# database. They are views over raw, so each as-of load shows through without
-	@# rebuilding them per step.
-	@echo "building staging views"
+	@# The snapshots read the staging models, which need not exist yet on a fresh
+	@# database.
+	@echo "building staging models"
 	@$(DBT) run --quiet --select staging
 	@echo "resetting snapshot history"
 	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
@@ -125,10 +130,52 @@ replay: check-env  ## Replay the loader timeline to build real SCD2 snapshot his
 		step=$$((step + 1)); \
 		printf "  [%2d/%2d] %s\n" "$$step" "$$total" "$$d"; \
 		$(UV) run ingest csv --only customers --as-of "$$d" > /dev/null || exit 1; \
-		$(DBT) snapshot --quiet --vars "{snapshot_as_of: $$d}" || exit 1; \
+		$(DBT) build --quiet --exclude-resource-type test \
+			--select stg_customers stg_products snap_customers snap_products \
+			--vars "{snapshot_as_of: $$d}" || exit 1; \
 	done
 	@echo "restoring current customer state"
 	@$(UV) run ingest csv --only customers > /dev/null
+
+# PLAN.md Phase 6, condition 4: an incremental run after a late-arriving batch
+# must land on the same totals as a full refresh. The generator's --late-batch
+# mode withholds 1.5% of orders into orders_late.csv / order_lines_late.csv
+# precisely so this can be proved rather than asserted.
+#
+# Restores the canonical dataset when it finishes. The delta loads under its own
+# _source_file, and the loader only clears the file it is loading -- so a later
+# plain `make ingest` would reload a full orders.csv while the *_late.csv rows
+# sat there untouched, double-counting 873 orders and 2,682 lines in raw.
+# Staging's dedupe hides that in the totals, which is exactly why it has to be
+# cleaned up here rather than left for someone to notice.
+verify-incremental: check-env  ## Prove an incremental fact run equals a full refresh
+	@echo "1/7 generating with a withheld late batch"
+	@$(UV) run ingest generate --late-batch --force > /dev/null
+	@echo "2/7 loading the main batch only"
+	@$(UV) run ingest csv > /dev/null
+	@$(DBT) run --quiet --select staging
+	@$(DBT) run --quiet --full-refresh --select fact_sales fact_returns
+	@echo "3/7 loading the withheld delta"
+	@$(UV) run ingest csv --include-delta > /dev/null
+	@$(DBT) run --quiet --select staging
+	@echo "4/7 incremental run"
+	@$(DBT) run --quiet --select fact_sales fact_returns
+	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
+		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" < docker/checks/incremental_capture.sql
+	@echo "5/7 full refresh of the same data"
+	@$(DBT) run --quiet --full-refresh --select fact_sales fact_returns
+	@echo "6/7 comparing"
+	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
+		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" < docker/checks/incremental_compare.sql
+	@echo "7/7 restoring the canonical dataset"
+	@$(UV) run ingest generate --force > /dev/null
+	@$(UV) run ingest csv > /dev/null
+	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
+		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" \
+		-c "delete from raw.orders where _source_file = 'orders_late.csv';" \
+		-c "delete from raw.order_lines where _source_file = 'order_lines_late.csv';"
+	@$(DBT) run --quiet --select staging
+	@$(DBT) run --quiet --full-refresh --select fact_sales fact_returns
 
 dbt-deps: ## Install dbt packages
 	$(DBT) deps

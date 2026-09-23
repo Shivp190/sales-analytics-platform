@@ -1,3 +1,7 @@
+{{
+    config(indexes=[{'columns': ['rate_date', 'quote_currency']}])
+}}
+
 {#
     A complete daily FX spine.
 

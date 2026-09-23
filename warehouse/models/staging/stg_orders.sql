@@ -1,3 +1,13 @@
+{{
+    config(
+        indexes=[
+            {'columns': ['order_id'], 'unique': True},
+            {'columns': ['customer_id']},
+            {'columns': ['order_date']},
+        ]
+    )
+}}
+
 with source as (
 
     select * from {{ source('raw', 'orders') }}

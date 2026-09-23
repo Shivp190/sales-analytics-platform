@@ -1,3 +1,7 @@
+{{
+    config(indexes=[{'columns': ['product_id']}])
+}}
+
 with source as (
 
     select * from {{ source('raw', 'product_price_history') }}

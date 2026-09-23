@@ -298,3 +298,271 @@ models:
         description: Quarter within the fiscal year, 1 through 4.
       - name: fiscal_month_of_year
         description: Month within the fiscal year, 1 through 12.
+
+  # --- facts ---------------------------------------------------------------
+  - name: fact_sales
+    description: >
+      Sales at order-line grain, one row per clean order line. Dimension keys are
+      resolved as of the order date, so a sale carries the customer segment and
+      product cost in force when it happened. Amounts are held in both the
+      order's local currency and USD. Cancelled orders are present and flagged;
+      what counts as revenue is a KPI-layer decision.
+    columns:
+      - name: sales_key
+        description: Surrogate key, hashed from order_line_id.
+        tests:
+          - not_null
+          - unique
+      - name: order_line_id
+        description: Natural key of the order line. The incremental merge key.
+        tests:
+          - not_null
+          - unique
+          - relationships:
+              arguments:
+                to: ref('stg_order_lines')
+                field: order_line_id
+      - name: order_id
+        description: Order the line belongs to.
+        tests:
+          - not_null
+      - name: date_key
+        description: Order date, as an integer yyyymmdd.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: customer_key
+        description: Customer dimension version valid on the order date.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_key
+      - name: product_key
+        description: Product dimension version valid on the order date; sets cogs_usd.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+      - name: region_key
+        description: Sales territory as of the order date.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_region')
+                field: region_key
+      - name: order_status
+        description: Order lifecycle status, carried from the order header.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['completed', 'shipped', 'cancelled']
+      - name: is_cancelled
+        description: >
+          True when the order was cancelled. Present so the KPI layer can exclude
+          these without the fact having to drop them.
+        tests:
+          - not_null
+      - name: is_late_arriving
+        description: True when the record landed well after the order date.
+        tests:
+          - not_null
+      - name: quantity
+        description: Units sold. Always positive; non-positive lines are rejected in staging.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: currency_code
+        description: Currency the local amounts are denominated in.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['USD', 'CAD', 'MXN', 'GBP', 'EUR']
+      - name: fx_rate
+        description: >
+          Units of local currency per USD on the order date, from the carried
+          forward daily spine. USD amounts are local / fx_rate.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: gross_amount_local
+        description: quantity * unit price, before discount, in local currency.
+        tests:
+          - not_null
+      - name: discount_amount_local
+        description: Discount applied to the line, in local currency.
+        tests:
+          - not_null
+      - name: net_amount_local
+        description: Gross less discount, in local currency.
+        tests:
+          - not_null
+      - name: gross_amount_usd
+        description: Gross amount converted at the order-date rate.
+        tests:
+          - not_null
+      - name: discount_amount_usd
+        description: Discount converted at the order-date rate.
+        tests:
+          - not_null
+      - name: net_revenue_usd
+        description: >
+          Net amount converted at the order-date rate. Revenue after discounts
+          and before returns.
+        tests:
+          - not_null
+      - name: cogs_usd
+        description: >
+          quantity * the unit cost in force on the order date. Already USD — the
+          catalogue is priced in USD and only shelf prices are local.
+        tests:
+          - not_null
+      - name: gross_margin_usd
+        description: net_revenue_usd less cogs_usd.
+        tests:
+          - not_null
+      - name: warehouse_loaded_at
+        description: >
+          The later of the line's and the order's load timestamp. The incremental
+          high-water mark — see ADR-0002.
+        tests:
+          - not_null
+
+  - name: fact_returns
+    description: >
+      Returns at returned-order-line grain, one row per return, linked to the
+      originating sale. Carries the sale's dimension keys so return rate works by
+      order-date cohort, alongside its own return_date_key for return-month
+      reporting. Refunds convert at the return date.
+    columns:
+      - name: return_key
+        description: Surrogate key, hashed from return_id.
+        tests:
+          - not_null
+          - unique
+      - name: return_id
+        description: Natural key of the return. The incremental merge key.
+        tests:
+          - not_null
+          - unique
+      - name: order_line_id
+        description: Order line being returned. Always resolves to a sale.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('fact_sales')
+                field: order_line_id
+      - name: order_id
+        description: Order the returned line belongs to.
+        tests:
+          - not_null
+      - name: return_date_key
+        description: Date the return was recorded, as an integer yyyymmdd.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: order_date_key
+        description: Date of the originating sale, for order-date cohort reporting.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+      - name: customer_key
+        description: Customer version valid when the sale happened, inherited from fact_sales.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_key
+      - name: product_key
+        description: Product version valid when the sale happened, inherited from fact_sales.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_product')
+                field: product_key
+      - name: region_key
+        description: Sales territory of the originating sale.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_region')
+                field: region_key
+      - name: reason_code
+        description: Why the item came back.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - damaged_in_transit
+                  - wrong_item_shipped
+                  - not_as_described
+                  - no_longer_needed
+                  - quality_issue
+                  - late_delivery
+      - name: item_condition
+        description: Condition the item came back in.
+        tests:
+          - not_null
+      - name: returned_quantity
+        description: Units returned. Never more than were sold — asserted by a singular test.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: sold_quantity
+        description: Units on the originating sale line, carried for return-rate maths.
+        tests:
+          - not_null
+      - name: fx_rate
+        description: Units of local currency per USD on the return date.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: refund_amount_local
+        description: Refund in the order's local currency.
+        tests:
+          - not_null
+      - name: refund_usd
+        description: >
+          Refund converted at the return-date rate — when the cash actually moved.
+        tests:
+          - not_null
+      - name: sale_net_revenue_usd
+        description: Net revenue of the originating sale line, for refund-to-revenue ratios.
+        tests:
+          - not_null
+      - name: warehouse_loaded_at
+        description: >
+          The later of the return's and the sale's load timestamp, so a return
+          unblocked by a late-arriving sale is picked up.
+        tests:
+          - not_null

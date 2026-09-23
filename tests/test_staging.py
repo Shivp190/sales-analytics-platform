@@ -1,8 +1,8 @@
 """Phase 4 checks: the staging layer cleans what it should, rejects what it must,
 and loses nothing in between.
 
-These read the `staging` views in the development database and reconcile them
-against the generator's injection manifest. They skip when the views are absent
+These read the `staging` models in the development database and reconcile them
+against the generator's injection manifest. They skip when the models are absent
 (dbt has not been run) or Postgres is down.
 """
 
@@ -19,7 +19,7 @@ pytestmark = pytest.mark.integration
 
 MANIFEST_PATH = REPO_ROOT / "data" / "raw" / "_injection_manifest.json"
 
-REQUIRED_VIEWS = (
+REQUIRED_MODELS = (
     "stg_regions",
     "stg_products",
     "stg_product_price_history",
@@ -53,16 +53,20 @@ def warehouse(settings) -> psycopg.Connection:
     except psycopg.OperationalError as exc:  # pragma: no cover
         pytest.skip(f"Postgres unavailable ({exc}). Run `make up`.")
 
+    # information_schema.tables covers both tables and views. Staging was
+    # materialised as views until Phase 6 moved it to tables for the query
+    # planner's sake; querying information_schema.views made every test in this
+    # module skip silently the moment that changed.
     present = {
         row[0]
         for row in conn.execute(
-            "select table_name from information_schema.views where table_schema = 'staging'"
+            "select table_name from information_schema.tables where table_schema = 'staging'"
         ).fetchall()
     }
-    missing = [view for view in REQUIRED_VIEWS if view not in present]
+    missing = [model for model in REQUIRED_MODELS if model not in present]
     if missing:
         conn.close()
-        pytest.skip(f"staging views missing: {missing}. Run `make dbt-build`.")
+        pytest.skip(f"staging models missing: {missing}. Run `make dbt-build`.")
 
     try:
         yield conn
