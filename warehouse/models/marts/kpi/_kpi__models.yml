@@ -233,6 +233,15 @@ models:
         description: Net revenue in USD, after discounts and before returns.
         tests:
           - not_null
+          # Distribution check, not a guarantee: a month outside this band is
+          # far more likely to be a half-failed load than a real collapse or
+          # boom, so it warns rather than failing the build.
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 500000
+                max_value: 50000000
+              config:
+                severity: warn
       - name: gross_margin_pct
         description: Gross margin over revenue.
         tests:
@@ -241,6 +250,14 @@ models:
               arguments:
                 min_value: 0
                 max_value: 1
+          # The business has never run below 5% or above 40% monthly margin.
+          # Drifting outside that is worth a look, not a broken build.
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0.05
+                max_value: 0.40
+              config:
+                severity: warn
       - name: return_rate_units_pct
         description: Returned units over units sold, by order-date cohort.
         tests:
@@ -257,6 +274,11 @@ models:
         description: Distinct customers who ordered in the month.
         tests:
           - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 100
+              config:
+                severity: warn
       - name: new_customers
         description: Customers whose first order falls in this month.
         tests:

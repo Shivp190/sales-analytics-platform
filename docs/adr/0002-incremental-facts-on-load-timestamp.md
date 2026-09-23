@@ -82,3 +82,22 @@ the predicate is monotonic. At this size that is a two-second operation.
 A source file reloaded unchanged advances `_loaded_at` and so re-merges those
 rows. The merge is idempotent on `order_line_id` / `return_id`, so the result is
 unchanged — it just does more work than strictly necessary.
+
+**A merge does not delete.** If a row stops qualifying upstream — a quantity
+turns negative and staging rejects it, say — the fact keeps the version it
+already merged. `make dq-breakage` demonstrates this directly: corrupting 80
+order lines leaves 79 fact rows pointing at lines that no longer exist in
+staging, and the `relationships` test on `fact_sales.order_line_id` is what
+catches it. The fix is `--full-refresh`, which at this size costs two seconds.
+
+This is a property of every merge-based incremental model, not of this one, but
+it is the failure mode most likely to be mistaken for a bug in the data. It is
+caught rather than prevented deliberately: an incremental model that also
+reconciled deletions would need to scan the whole source every run, which is the
+thing being avoided.
+
+**An in-place correction to `raw` is invisible** until the load timestamp moves.
+An `UPDATE` that leaves `_loaded_at` alone will not be picked up, because the
+predicate has already passed that watermark. Real deliveries always carry a new
+timestamp, so this only bites when someone edits `raw` by hand — which is why
+`docker/checks/dq_breakage.sql` advances the timestamps it touches, and says so.

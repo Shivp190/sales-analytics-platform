@@ -75,3 +75,20 @@ sources:
         columns:
           - name: rate_date
             tests: [not_null]
+
+  - name: audit
+    database: "{{ env_var('POSTGRES_DB', 'sales_analytics') }}"
+    schema: audit
+    description: >
+      Operational metadata written by the ingestion layer and by the
+      data-quality scripts, not by dbt. Exposed as a source so tests can compare
+      the current load against previous ones.
+    tables:
+      - name: load_log
+        description: >
+          One row per table loaded per batch: counts, status, duration, and any
+          error. The row-count anomaly test compares the latest batch against
+          the one before it.
+        # Not a loaded source -- freshness against itself is meaningless.
+        freshness: null
+        loaded_at_field: null

@@ -274,6 +274,75 @@ covers multi-row aggregation, a heavy return rate, and a slice with no returns
 at all — the last catching a regression where a missing left join turns zero
 returns into a null rate.
 
+## Data quality (Phase 8)
+
+Every test already existed; Phase 8 makes the results durable, sets a severity
+policy, and proves the suite actually catches things.
+
+### Severity: error means broken, warn means look
+
+The distinction is not about how bad a number is, it is about whether the
+warehouse can be trusted:
+
+| | |
+|---|---|
+| **error** | A structural guarantee failed. Keys are not unique, a foreign key does not resolve, a total no longer reconciles. The warehouse is wrong and the build stops. |
+| **warn** | The warehouse is sound and the data looks unusual. Row counts moved sharply, a day's revenue is outside its band, 1.5% of emails are missing by design. Worth a look, not worth blocking a deploy. |
+
+The reason to be strict about this is that a suite which fails on things people
+routinely ignore trains them to ignore failures. Every warn here is something a
+human should glance at; every error is something that must not reach a
+dashboard.
+
+### `audit.dq_results`
+
+dbt already knows every outcome, but it knows it in `target/run_results.json`,
+which nobody can join against a table. `ingest dq-publish` parses that artifact —
+enriched from `manifest.json` with each test's severity, the column it guards
+and the model it attaches to, none of which run_results carries — and appends it
+to `audit.dq_results`. `dbt source freshness` writes `sources.json` instead, in
+a similar shape, so staleness lands in the same table.
+
+It appends rather than replaces, because the history is the point:
+
+```sql
+select node_name, model_name, status, failures
+from audit.dq_results
+where status not in ('pass', 'success')
+order by generated_at desc;
+```
+
+`make dq` runs freshness and a build and publishes both. `make dq-summary`
+prints the recent non-clean rows.
+
+### Proving the tests fire
+
+A test suite nobody has watched fail is a suite of unknown value, so
+`make dq-breakage` corrupts the raw layer four ways and rebuilds. Each
+corruption targets a different class of check, because a demonstration that only
+trips one kind proves only that one kind works:
+
+| Corruption | Caught by |
+|---|---|
+| 50 order lines pointing at a non-existent product | `relationships` on `fact_sales.order_line_id` |
+| 30 negative quantities | the same, via staging's rejection |
+| 25 duplicated return ids | `unique` on the `raw.returns` source |
+| one day's amounts inflated 100× | `assert_daily_revenue_is_within_expected_range` (warn) |
+
+The fourth is the one that matters. Every money column is scaled together, so
+gross still equals net plus discount and every key still resolves — the rows are
+structurally perfect and merely absurd. No structural test can see it, which is
+why distribution checks exist alongside them.
+
+The target restores the data afterwards and leaves the record in
+`audit.dq_results`.
+
+Two findings came out of building it, both recorded in
+[ADR-0002](adr/0002-incremental-facts-on-load-timestamp.md): a merge-based
+incremental model does not delete rows that stop qualifying upstream, and an
+in-place `UPDATE` to `raw` is invisible to the facts until the load timestamp
+moves.
+
 ## Principles
 
 - Raw is immutable and reloadable; all cleaning happens in dbt.

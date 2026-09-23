@@ -63,6 +63,20 @@ The presentation layer Power BI connects to. Definitions in
 Cancelled orders are excluded from all three. Ratios are stored alongside their
 numerator and denominator, because none of them is additive.
 
+## Audit layer (`audit`)
+
+Operational metadata, written by Python rather than dbt.
+
+| Table | Grain | Written by |
+|---|---|---|
+| `load_log` | one row per table per load batch | `ingestion/load/audit.py` during ingestion |
+| `dq_results` | one row per dbt node outcome per invocation | `ingest dq-publish`, from `run_results.json` and `sources.json` |
+
+`dq_results` appends rather than replaces — the history is what makes "which
+tests started failing, and when?" answerable. Each row carries the test's
+severity, the model it guards and the column it checks, enriched from
+`manifest.json`, none of which `run_results.json` holds on its own.
+
 ## Supporting layers
 
 | Model | Layer | Purpose |

@@ -17,7 +17,7 @@ PG_CONTAINER ?= sales_analytics_pg
 
 .PHONY: help install check-env up down psql db-check db-reset generate \
         generate-small generate-late ingest ingest-csv ingest-fx replay replay-dates \
-        verify-incremental \
+        verify-incremental dq dq-publish dq-summary dq-breakage \
         dbt-deps dbt-build dbt-test freshness test lint format docs all clean
 
 # Replay cadence, in months. 1 walks every month-end of the warehouse window
@@ -188,6 +188,37 @@ dbt-test: check-env ## Run dbt tests only
 
 freshness: check-env ## Check source freshness against _loaded_at
 	$(DBT) source freshness
+
+# --- data quality -----------------------------------------------------------
+
+# Freshness is allowed to fail without stopping the run: a stale source is a
+# finding to record, not a reason to skip recording everything else. `-` tells
+# make to carry on, and the outcome still lands in audit.dq_results.
+dq: check-env  ## Run freshness + build and publish every outcome to audit.dq_results
+	-@$(DBT) source freshness
+	@$(UV) run ingest dq-publish --sources
+	-@$(DBT) build
+	@$(UV) run ingest dq-publish
+	@$(UV) run ingest dq-summary
+
+dq-publish: check-env  ## Publish the last dbt run's artifacts to audit.dq_results
+	$(UV) run ingest dq-publish
+
+dq-summary: check-env  ## Show recent warnings and failures from audit.dq_results
+	$(UV) run ingest dq-summary
+
+dq-breakage: check-env  ## Break the data on purpose and show the tests catching it
+	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
+		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" < docker/checks/dq_breakage.sql
+	@echo ""
+	@echo "running the suite against deliberately broken data"
+	-@$(DBT) build
+	@$(UV) run ingest dq-publish
+	@echo ""
+	@echo "restoring"
+	@$(UV) run ingest csv > /dev/null
+	@$(DBT) build --quiet > /dev/null
+	@echo "restored; audit.dq_results keeps the record of what failed"
 
 docs: check-env ## Generate and serve dbt docs
 	$(DBT) docs generate

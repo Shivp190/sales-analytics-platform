@@ -4,7 +4,7 @@ End-to-end analytics engineering project: deterministic synthetic sales data plu
 ingested with Python into PostgreSQL, modelled into a dimensional warehouse with dbt, tested for
 data quality, and surfaced in a Power BI executive dashboard.
 
-> Status: **Phase 7 — KPI layer**. See [PLAN.md](PLAN.md) for the full build plan.
+> Status: **Phase 8 — data quality**. See [PLAN.md](PLAN.md) for the full build plan.
 
 ## Architecture
 
@@ -391,6 +391,61 @@ describes the customer — but the KPI layer excludes cancelled, so a customer
 whose first order was cancelled showed up active in a later month and acquired
 in none. Acquisition now derives the month from completed orders only.
 
+## Data quality
+
+Every test already existed. Phase 8 makes the outcomes durable, sets a severity
+policy, and proves the suite actually catches things.
+
+**Error means broken; warn means look.** The line is not how bad a number is, it
+is whether the warehouse can be trusted. A failed key, an unresolved foreign
+key, a total that stops reconciling — those are errors and they stop the build.
+Row counts moving sharply, a day's revenue outside its band, the 1.5% of emails
+missing by design — those are warns. A suite that fails on things people
+routinely ignore teaches them to ignore failures.
+
+**Outcomes are queryable.** dbt knows every result, but it knows it in
+`target/run_results.json`. `ingest dq-publish` parses that — enriched from
+`manifest.json` with severity, the guarded model and the checked column — and
+appends to `audit.dq_results`:
+
+```bash
+make dq          # freshness + build, publishing both
+make dq-summary  # recent warnings and failures
+```
+
+```
+when                  status   severity  model           check                                rows
+2026-09-23 18:06:34  fail     ERROR     fact_sales      assert_fact_sales_reconciles_to_st…     1
+2026-09-23 18:06:34  fail     ERROR     fact_sales      relationships_fact_sales_order_lin…    79
+2026-09-23 18:06:34  fail     ERROR     -               source_unique_raw_returns_return_id    25
+2026-09-23 18:06:34  warn     warn      fact_sales      assert_daily_revenue_is_within_exp…     1
+2026-09-23 18:06:34  warn     warn      stg_customers   not_null_stg_customers_email          120
+```
+
+### Watching the tests fail on purpose
+
+A suite nobody has seen fail is a suite of unknown value. `make dq-breakage`
+corrupts the raw layer four ways, rebuilds, records what happened, and restores:
+
+| Corruption | Caught by |
+|---|---|
+| 50 lines pointing at a non-existent product | `relationships` on `fact_sales.order_line_id` |
+| 30 negative quantities | the same, via staging's rejection |
+| 25 duplicated return ids | `unique` on the `raw.returns` source |
+| one day's amounts inflated 100× | the daily-revenue distribution check (warn) |
+
+The fourth is the interesting one. Every money column is scaled together, so
+gross still equals net plus discount and every key still resolves — the rows are
+structurally flawless and merely absurd. No structural test can see it. That is
+what distribution checks are for.
+
+Building it surfaced two things about incremental models, both now in
+[ADR-0002](docs/adr/0002-incremental-facts-on-load-timestamp.md): a merge does
+not delete rows that stop qualifying upstream (the corruption left 79 fact rows
+pointing at rejected lines, and the relationship test caught it), and an
+in-place `UPDATE` to `raw` is invisible to the facts until the load timestamp
+moves.
+
 ## Repo layout
 
 ```
@@ -420,6 +475,9 @@ data/raw/      generated CSVs (gitignored)
 | `make replay` | Replay the loader timeline to build SCD2 snapshot history |
 | `make replay-dates` | Print the as-of dates `make replay` would walk |
 | `make verify-incremental` | Prove an incremental fact run equals a full refresh |
+| `make dq` | Freshness + build, publishing every outcome to `audit.dq_results` |
+| `make dq-summary` | Recent warnings and failures |
+| `make dq-breakage` | Break the data on purpose and watch the tests catch it |
 | `make dbt-deps` | Install dbt packages |
 | `make dbt-build` | `dbt build` (models + tests + snapshots) |
 | `make freshness` | Source freshness on `_loaded_at` |

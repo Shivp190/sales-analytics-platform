@@ -13,7 +13,7 @@ from pathlib import Path
 import typer
 
 from ingestion import __version__
-from ingestion.config import Settings
+from ingestion.config import REPO_ROOT, Settings
 
 app = typer.Typer(
     add_completion=False,
@@ -218,6 +218,123 @@ def load_fx(
         end=_parse_date(end),
     )
     _report(result)
+
+
+# --- Phase 8: data quality --------------------------------------------------
+
+DEFAULT_TARGET_DIR = REPO_ROOT / "warehouse" / "target"
+
+
+@app.command("dq-publish")
+def dq_publish(
+    target_dir: Path | None = typer.Option(
+        None, "--target-dir", help="dbt target/ directory holding the artifacts."
+    ),
+    sources: bool = typer.Option(
+        False,
+        "--sources",
+        help="Publish sources.json from `dbt source freshness` instead of run_results.json.",
+    ),
+) -> None:
+    """Parse dbt's artifacts into audit.dq_results."""
+    from ingestion.quality import load_dq_results, parse_run_results, parse_sources
+
+    settings = Settings.from_env()
+    _configure_logging(settings.log_level)
+    directory = target_dir or DEFAULT_TARGET_DIR
+
+    try:
+        results = parse_sources(directory) if sources else parse_run_results(directory)
+    except FileNotFoundError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+
+    written = load_dq_results(settings.postgres, results)
+
+    by_status: dict[str, int] = {}
+    for result in results:
+        by_status[result.status] = by_status.get(result.status, 0) + 1
+
+    typer.echo("")
+    typer.echo(f"{'status':<16}{'nodes':>8}")
+    typer.echo("-" * 24)
+    for status in sorted(by_status):
+        typer.echo(f"{status:<16}{by_status[status]:>8,}")
+    typer.echo("-" * 24)
+    typer.echo(f"wrote {written:,} rows to audit.dq_results")
+
+    failures = [r for r in results if r.is_failure]
+    if failures:
+        typer.echo("")
+        typer.secho(f"{len(failures)} failing node(s):", fg=typer.colors.RED)
+        for result in failures[:20]:
+            typer.echo(f"  {result.status:<8} {result.node_name}")
+
+
+@app.command("dq-summary")
+def dq_summary(
+    limit: int = typer.Option(20, "--limit", help="Rows to show."),
+) -> None:
+    """Show the most recent data-quality outcomes that were not clean."""
+    import psycopg
+
+    settings = Settings.from_env()
+    _configure_logging(settings.log_level)
+
+    with psycopg.connect(settings.postgres.dsn) as conn:
+        exists = conn.execute("select to_regclass('audit.dq_results') is not null").fetchone()
+        if not exists or not exists[0]:
+            typer.secho(
+                "audit.dq_results does not exist yet. Run `make dq` first.",
+                fg=typer.colors.YELLOW,
+                err=True,
+            )
+            raise typer.Exit(code=1)
+
+        # Skips are excluded: when an upstream test fails dbt skips everything
+        # downstream, so a single real failure can bury itself under a hundred
+        # consequences. The count is reported separately instead.
+        rows = conn.execute(
+            """
+            select generated_at, status, severity, node_name, model_name, failures
+            from audit.dq_results
+            where status not in ('pass', 'success', 'skipped')
+            order by generated_at desc, status, node_name
+            limit %s
+            """,
+            [limit],
+        ).fetchall()
+        skipped = conn.execute(
+            """
+            select count(*) from audit.dq_results
+            where status = 'skipped'
+                and invocation_id = (
+                    select invocation_id from audit.dq_results
+                    order by generated_at desc limit 1
+                )
+            """
+        ).fetchone()[0]
+
+    if not rows:
+        typer.secho("no warnings or failures recorded", fg=typer.colors.GREEN)
+        return
+
+    def truncate(value: str, width: int) -> str:
+        return value if len(value) <= width else value[: width - 1] + "\u2026"
+
+    typer.echo("")
+    typer.echo(f"{'when':<22}{'status':<9}{'severity':<10}{'model':<22}{'check':<42}{'rows':>7}")
+    typer.echo("-" * 112)
+    for generated_at, status, severity, node_name, model_name, failures in rows:
+        typer.echo(
+            f"{generated_at:%Y-%m-%d %H:%M:%S}  {status:<9}{severity or '':<10}"
+            f"{truncate(model_name or '-', 20):<22}{truncate(node_name, 40):<42}"
+            f"{failures if failures is not None else '':>7}"
+        )
+
+    if skipped:
+        typer.echo("")
+        typer.echo(f"{skipped} node(s) skipped in the latest run, downstream of a failure")
 
 
 @app.command("all")
