@@ -4,7 +4,7 @@ End-to-end analytics engineering project: deterministic synthetic sales data plu
 ingested with Python into PostgreSQL, modelled into a dimensional warehouse with dbt, tested for
 data quality, and surfaced in a Power BI executive dashboard.
 
-> Status: **Phase 6 — facts**. See [PLAN.md](PLAN.md) for the full build plan.
+> Status: **Phase 7 — KPI layer**. See [PLAN.md](PLAN.md) for the full build plan.
 
 ## Architecture
 
@@ -329,6 +329,68 @@ Rationale in [ADR-0002](docs/adr/0002-incremental-facts-on-load-timestamp.md).
 **Return rate** lands at 8.10% of units overall, ranging 6.2% (Office Supplies)
 to 11.7% (Apparel) — inside the 6–12% band the generator documents.
 
+## Warehouse — KPIs
+
+Three models in the `kpi` schema, the one Power BI connects to.
+[docs/kpi_definitions.md](docs/kpi_definitions.md) is written first and is the
+contract: where it and the code could disagree, the document wins.
+
+| Model | Grain |
+|---|---|
+| `kpi_sales_monthly` | month × region × category × segment |
+| `kpi_customer_monthly` | month × region × segment |
+| `kpi_executive_summary` | month, company-wide, with YoY |
+
+```
+year   revenue        margin   customers
+2023   $57,491,909    19.2%    8,894
+2024   $68,562,355    18.2%   10,552
+2025   $83,459,550    16.7%   12,037
+2026   $61,449,588    19.0%    8,193   (8 months)
+```
+
+Annual growth runs 19.3% and 21.7%. The generator's `ANNUAL_GROWTH_RATE` is 15%,
+but that drives *acquisition* only — each year's new cohorts stack on the ones
+already ordering, so revenue compounds faster. Margin drifts down as the
+low-margin Electronics mix grows.
+
+**Grain follows what the measure is about.** 43,922 of 58,114 orders (76%)
+contain more than one category, so an order cannot be attributed to one. Average
+order value, acquisition and retention are therefore *absent* from the
+category-grained model rather than computed wrongly in it. No order spans a
+region, so region slicing is safe everywhere. One wide table would have offered
+those numbers and quietly meant nothing by them.
+
+**Cancelled orders are excluded once**, in `int_sales_enriched`, so the rule the
+definitions state once is enforced once — $5,042,589, 1.83% of gross.
+`fact_sales` still carries them flagged, so cancellation rate stays answerable.
+
+### The arithmetic is checked by hand, not by itself
+
+The measure expressions live in one macro. `kpi_sales_monthly` applies it to the
+real data; a test applies it to a four-row fixture whose answers were worked out
+on paper:
+
+```
+month      region         category     segment  units  revenue   returns
+2024-01    North America  Electronics  SMB         30  3000.00   1 / $100
+2024-01    EMEA           Apparel      Consumer     5   500.00   2 / $200
+2024-02    North America  Electronics  SMB          8   800.00   0 / $0
+```
+
+A test that recomputed the model's own SQL would prove only that it agrees with
+itself. Sharing the macro means the arithmetic the dashboard reports is the
+arithmetic that was hand-checked — down to the sixth decimal, which is where
+perturbing an expected value makes it fail.
+
+### What Phase 7 caught
+
+Acquisition undercounted the customer base by 89. `dim_customer.first_order_date`
+counts every order including cancelled ones — correct for a dimension, which
+describes the customer — but the KPI layer excludes cancelled, so a customer
+whose first order was cancelled showed up active in a later month and acquired
+in none. Acquisition now derives the month from completed orders only.
+
 ## Repo layout
 
 ```
@@ -368,7 +430,7 @@ data/raw/      generated CSVs (gitignored)
 ## Documentation
 
 - [Architecture](docs/architecture.md)
-- [KPI definitions](docs/kpi_definitions.md)
+- [KPI definitions](docs/kpi_definitions.md) — the contract the models and DAX must both match
 - [Data dictionary](docs/data_dictionary.md)
 - Architecture decision records:
   - [ADR-0001 — SCD2 history from a replayed loader timeline](docs/adr/0001-scd2-via-replayed-snapshots.md)

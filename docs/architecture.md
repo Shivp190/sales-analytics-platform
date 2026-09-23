@@ -222,6 +222,58 @@ One consequence: `make replay` reloads `raw.customers` at each step and a view
 showed that through for free. Each replay step now rebuilds `stg_customers`
 before snapshotting.
 
+## KPI layer (Phase 7)
+
+Three models in `kpi`, the schema `bi_reader` connects to. The definitions live
+in [kpi_definitions.md](kpi_definitions.md), which CLAUDE.md makes the contract:
+where the document and the code could disagree, the document wins.
+
+| Model | Grain | Carries |
+|---|---|---|
+| `kpi_sales_monthly` | month × region × category × segment | additive line measures |
+| `kpi_customer_monthly` | month × region × segment | order- and customer-level measures |
+| `kpi_executive_summary` | month, company-wide | headline KPIs plus YoY |
+
+**Grain follows what the measure is about.** 43,922 of 58,114 orders — 76% —
+contain more than one product category, so an order cannot be attributed to one.
+Average order value, acquisition and retention are therefore absent from the
+category-grained model rather than computed wrongly there. No order spans a
+region, so region slicing is safe everywhere. One wide table would have made
+those figures available and silently meaningless.
+
+**Cancelled orders are excluded once.** `int_sales_enriched` filters them, and
+every KPI model reads through it, so the exclusion the definitions state once is
+enforced once. `fact_sales` still carries them flagged, so cancellation rate
+stays answerable from the fact.
+
+**Acquisition counts the first *completed* order**, not
+`dim_customer.first_order_date`, which includes cancelled ones. 89 customers
+placed a cancelled order before their first real one; taking the dimension's
+date would leave them active in a later month but acquired in none. A dimension
+describes the customer; the KPI layer describes completed business, and the two
+legitimately differ.
+
+**Returns attribute to the order-date cohort.** `fact_returns` carries
+`order_date_key` alongside `return_date_key`, so returned units count against
+the month the sale happened. Otherwise a spike in returns would appear to reduce
+a month in which nothing was sold.
+
+**Ratios travel with their components.** Margin, return rate and retention are
+not additive, so each model stores the numerator and denominator next to the
+ratio and Power BI recomputes from those.
+
+### Proving the arithmetic
+
+The measure expressions live in one macro, `aggregate_sales_kpis()`, applied
+both by `kpi_sales_monthly` and by a test that runs it against a four-row
+fixture whose answers were worked out on paper
+(`warehouse/seeds/kpi_fixture_*.csv`). A test that recomputed the model's own
+SQL would prove only self-consistency; sharing the macro means the arithmetic
+the dashboard reports is the arithmetic that was hand-checked. The fixture
+covers multi-row aggregation, a heavy return rate, and a slice with no returns
+at all — the last catching a regression where a missing left join turns zero
+returns into a null rate.
+
 ## Principles
 
 - Raw is immutable and reloadable; all cleaning happens in dbt.

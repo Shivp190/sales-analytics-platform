@@ -9,21 +9,21 @@ with the exact ids affected, so the staging layer's rejected-row counts can be
 reconciled against this manifest automatically rather than by inspection.
 
 - Seed: `42`
-- Scale: `0.02`
-- Generated at: `2026-09-23T02:25:41-05:00`
-- Rows affected: **81** of 6,866 (**1.18%**)
+- Scale: `1.0`
+- Generated at: `2026-09-23T12:04:24-05:00`
+- Rows affected: **3,147** of 264,330 (**1.19%**)
 
 ## Summary
 
 | Issue | File | Columns | Rows | Share of table |
 |---|---|---|---|---|
-| Negative order line quantities | `order_lines.csv` | `quantity` | 18 | 0.39% |
-| Order lines referencing products that do not exist | `order_lines.csv` | `product_id` | 14 | 0.30% |
-| Duplicated order lines | `order_lines.csv` | `order_line_id` | 23 | 0.50% |
-| Customers with no email address | `customers.csv` | `email` | 2 | 1.25% |
-| Inconsistent casing and stray whitespace on customer text | `customers.csv` | `email`, `first_name`, `last_name` | 4 | 2.50% |
-| Inconsistent casing and stray whitespace on product text | `products.csv` | `category`, `brand` | 1 | 5.00% |
-| Late-arriving order records | `orders.csv` | `record_created_at` | 19 | 1.22% |
+| Negative order line quantities | `order_lines.csv` | `quantity` | 716 | 0.40% |
+| Order lines referencing products that do not exist | `order_lines.csv` | `product_id` | 538 | 0.30% |
+| Duplicated order lines | `order_lines.csv` | `order_line_id` | 895 | 0.50% |
+| Customers with no email address | `customers.csv` | `email` | 120 | 1.50% |
+| Inconsistent casing and stray whitespace on customer text | `customers.csv` | `email`, `first_name`, `last_name` | 160 | 2.00% |
+| Inconsistent casing and stray whitespace on product text | `products.csv` | `category`, `brand` | 20 | 5.00% |
+| Late-arriving order records | `orders.csv` | `record_created_at` | 698 | 1.20% |
 
 ## Detail
 
@@ -32,7 +32,7 @@ reconciled against this manifest automatically rather than by inspection.
 - **Key:** `negative_quantity`
 - **File:** `order_lines.csv`
 - **Columns:** `quantity`
-- **Rows affected:** 18 (0.39%)
+- **Rows affected:** 716 (0.40%)
 
 Quantity sign flipped while the monetary amounts are left intact, so the row contradicts itself the way a bad correction entry does.
 
@@ -43,7 +43,7 @@ Quantity sign flipped while the monetary amounts are left intact, so the row con
 - **Key:** `orphan_product_id`
 - **File:** `order_lines.csv`
 - **Columns:** `product_id`
-- **Rows affected:** 14 (0.30%)
+- **Rows affected:** 538 (0.30%)
 
 product_id replaced with an id absent from products.csv, imitating a delisted SKU that the order system still references.
 
@@ -54,7 +54,7 @@ product_id replaced with an id absent from products.csv, imitating a delisted SK
 - **Key:** `duplicate_order_line`
 - **File:** `order_lines.csv`
 - **Columns:** `order_line_id`
-- **Rows affected:** 23 (0.50%)
+- **Rows affected:** 895 (0.50%)
 
 Whole rows repeated, order_line_id included, as a replayed message or double-submitted batch would produce.
 
@@ -65,7 +65,7 @@ Whole rows repeated, order_line_id included, as a replayed message or double-sub
 - **Key:** `null_email`
 - **File:** `customers.csv`
 - **Columns:** `email`
-- **Rows affected:** 2 (1.25%)
+- **Rows affected:** 120 (1.50%)
 
 Email blanked, as happens for records imported from offline channels.
 
@@ -76,7 +76,7 @@ Email blanked, as happens for records imported from offline channels.
 - **Key:** `customer_text_casing`
 - **File:** `customers.csv`
 - **Columns:** `email`, `first_name`, `last_name`
-- **Rows affected:** 4 (2.50%)
+- **Rows affected:** 160 (2.00%)
 
 Names and emails upper/title-cased and padded with leading or trailing spaces.
 
@@ -87,7 +87,7 @@ Names and emails upper/title-cased and padded with leading or trailing spaces.
 - **Key:** `product_text_casing`
 - **File:** `products.csv`
 - **Columns:** `category`, `brand`
-- **Rows affected:** 1 (5.00%)
+- **Rows affected:** 20 (5.00%)
 
 Category and brand re-cased and padded, which would otherwise split one category into several in every group-by.
 
@@ -98,7 +98,7 @@ Category and brand re-cased and padded, which would otherwise split one category
 - **Key:** `late_arriving_order`
 - **File:** `orders.csv`
 - **Columns:** `record_created_at`
-- **Rows affected:** 19 (1.22%)
+- **Rows affected:** 698 (1.20%)
 
 record_created_at pushed 31-90 days past the order date, as a delayed partner feed would deliver.
 
@@ -108,13 +108,11 @@ record_created_at pushed 31-90 days past the order date, as a delayed partner fe
 
 | Table | Rows |
 |---|---|
-| `customer_changes` | 8 |
-| `customers` | 160 |
-| `order_lines` | 4,576 |
-| `order_lines_late` | 57 |
-| `orders` | 1,529 |
-| `orders_late` | 23 |
-| `product_price_history` | 61 |
-| `products` | 20 |
+| `customer_changes` | 401 |
+| `customers` | 8,000 |
+| `order_lines` | 179,970 |
+| `orders` | 58,186 |
+| `product_price_history` | 1,197 |
+| `products` | 400 |
 | `regions` | 7 |
-| `returns` | 425 |
+| `returns` | 16,169 |

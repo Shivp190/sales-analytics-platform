@@ -1,0 +1,45 @@
+version: 2
+
+seeds:
+  - name: kpi_fixture_sales
+    description: >
+      A tiny sales fixture with round numbers, existing only so the KPI
+      arithmetic can be checked against answers worked out on paper. Three
+      slices across two months: one aggregating two rows, one with a heavy
+      return rate, and one with no returns at all so the coalesce path is
+      covered. Not business data.
+    config:
+      column_types:
+        month_start_date: date
+        quantity: integer
+        net_revenue_usd: numeric(12,2)
+        cogs_usd: numeric(12,2)
+        returned_quantity: integer
+        refund_usd: numeric(12,2)
+    columns:
+      - name: month_start_date
+        description: Month the sale belongs to.
+        tests: [not_null]
+
+  - name: kpi_fixture_expected
+    description: >
+      The hand-calculated answers for kpi_fixture_sales. Worked out by hand, not
+      generated from the model — that is what makes
+      assert_kpi_math_matches_hand_calculations meaningful.
+    config:
+      column_types:
+        month_start_date: date
+        units_sold: integer
+        revenue_usd: numeric(12,2)
+        cogs_usd: numeric(12,2)
+        gross_margin_usd: numeric(12,2)
+        gross_margin_pct: numeric(10,6)
+        returned_units: integer
+        refund_usd: numeric(12,2)
+        net_revenue_after_refunds_usd: numeric(12,2)
+        return_rate_units_pct: numeric(10,6)
+        return_rate_value_pct: numeric(10,6)
+    columns:
+      - name: month_start_date
+        description: Month the expected figures apply to.
+        tests: [not_null]

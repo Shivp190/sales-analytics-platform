@@ -53,6 +53,16 @@ models:
     marts:
       +materialized: table
       +schema: marts
+      kpi:
+        # The presentation layer Power BI connects to. bi_reader already has
+        # select on this schema and on marts, and on nothing else.
+        +schema: kpi
+
+seeds:
+  sales_analytics:
+    # Hand-calculated KPI fixtures. Not business data -- they exist so the
+    # measure arithmetic can be checked against answers worked out on paper.
+    +schema: staging
 
 snapshots:
   sales_analytics:

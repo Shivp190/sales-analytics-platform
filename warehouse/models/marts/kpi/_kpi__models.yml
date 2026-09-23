@@ -1,0 +1,285 @@
+version: 2
+
+models:
+  - name: kpi_sales_monthly
+    description: >
+      Additive sales measures at month × region × category × segment. Every
+      measure sums cleanly across any combination of the grain columns.
+      Cancelled orders are excluded, as they are throughout the KPI layer.
+      Average order value, acquisition and retention are deliberately absent —
+      76% of orders span more than one category, so they belong in
+      kpi_customer_monthly. See docs/kpi_definitions.md.
+    columns:
+      - name: month_start_date
+        description: First day of the month the sale falls in.
+        tests:
+          - not_null
+      - name: region
+        description: Continental grouping of the sales territory.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['North America', 'Latin America', 'EMEA']
+      - name: category
+        description: Product category as at the order date.
+        tests:
+          - not_null
+      - name: segment
+        description: Customer segment held when the order was placed.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Consumer', 'SMB', 'Enterprise']
+      - name: order_lines
+        description: Order lines in the slice.
+        tests:
+          - not_null
+      - name: orders_touching_slice
+        description: >
+          Distinct orders contributing to this slice. Deliberately not "orders
+          in the slice": an order spanning three categories counts in all three,
+          so this never sums to the company order count. Average order value
+          uses kpi_customer_monthly, where an order belongs to exactly one row.
+        tests:
+          - not_null
+      - name: units_sold
+        description: Units sold.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: revenue_usd
+        description: Net revenue in USD, after discounts and before returns.
+        tests:
+          - not_null
+      - name: cogs_usd
+        description: Cost of goods sold, valued at the cost in force on the order date.
+        tests:
+          - not_null
+      - name: gross_margin_usd
+        description: revenue_usd less cogs_usd.
+        tests:
+          - not_null
+      - name: gross_margin_pct
+        description: >
+          gross_margin_usd over revenue_usd. Not additive — recompute from the
+          components when aggregating.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: -1
+                max_value: 1
+      - name: returned_units
+        description: Units returned, attributed to the order-date cohort.
+        tests:
+          - not_null
+      - name: refund_usd
+        description: Refunds in USD, attributed to the order-date cohort.
+        tests:
+          - not_null
+      - name: net_revenue_after_refunds_usd
+        description: revenue_usd less refund_usd.
+        tests:
+          - not_null
+      - name: return_rate_units_pct
+        description: returned_units over units_sold. Not additive.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: return_rate_value_pct
+        description: refund_usd over revenue_usd. Not additive.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [month_start_date, region, category, segment]
+      - dbt_utils.expression_is_true:
+          name: kpi_sales_monthly_margin_reconciles
+          arguments:
+            expression: gross_margin_usd = revenue_usd - cogs_usd
+
+  - name: kpi_customer_monthly
+    description: >
+      Order- and customer-level measures at month × region × segment. No
+      category breakdown: an order spanning several categories cannot be counted
+      as one order in each, nor a customer active in each. Retention compares a
+      slice against the same slice a month earlier, so a segment change reads as
+      churn — see Known limitations in docs/kpi_definitions.md.
+    columns:
+      - name: month_start_date
+        description: First day of the month.
+        tests:
+          - not_null
+      - name: region
+        description: Continental grouping of the sales territory.
+        tests:
+          - not_null
+      - name: segment
+        description: Customer segment held when the order was placed.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Consumer', 'SMB', 'Enterprise']
+      - name: orders
+        description: Distinct orders placed in the slice.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: revenue_usd
+        description: Net revenue in USD.
+        tests:
+          - not_null
+      - name: units_sold
+        description: Units sold.
+        tests:
+          - not_null
+      - name: average_order_value_usd
+        description: revenue_usd over orders. Valid at this grain only.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: active_customers
+        description: Distinct customers who ordered in the slice.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: new_customers
+        description: Customers whose first order falls in this month.
+        tests:
+          - not_null
+      - name: returning_customers
+        description: Active customers who had ordered before this month.
+        tests:
+          - not_null
+      - name: retained_customers
+        description: Customers active in both this month and the prior month.
+        tests:
+          - not_null
+      - name: prior_month_customers
+        description: >
+          Active customers in the same slice a month earlier. Null in the
+          slice's first month — the denominator of retention.
+      - name: retention_rate_pct
+        description: >
+          retained_customers over prior_month_customers. Null where there is no
+          prior month, which is a real absence rather than total churn.
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [month_start_date, region, segment]
+      - dbt_utils.expression_is_true:
+          name: kpi_customer_monthly_customers_split_new_and_returning
+          arguments:
+            expression: active_customers = new_customers + returning_customers
+      - dbt_utils.expression_is_true:
+          name: kpi_customer_monthly_retained_within_prior_month
+          arguments:
+            expression: retained_customers <= coalesce(prior_month_customers, 0)
+
+  - name: kpi_executive_summary
+    description: >
+      Every headline KPI at month grain, company-wide, with prior-year values
+      and year-over-year growth. The one table where customer counts are exact:
+      there is no slice for a segment change to straddle. One row per month of
+      the warehouse window.
+    columns:
+      - name: month_start_date
+        description: First day of the month.
+        tests:
+          - not_null
+          - unique
+      - name: year_number
+        description: Calendar year.
+        tests:
+          - not_null
+      - name: quarter_of_year
+        description: Calendar quarter.
+        tests:
+          - not_null
+      - name: orders
+        description: Distinct orders placed in the month.
+        tests:
+          - not_null
+      - name: units_sold
+        description: Units sold.
+        tests:
+          - not_null
+      - name: revenue_usd
+        description: Net revenue in USD, after discounts and before returns.
+        tests:
+          - not_null
+      - name: gross_margin_pct
+        description: Gross margin over revenue.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: return_rate_units_pct
+        description: Returned units over units sold, by order-date cohort.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 0.3
+      - name: average_order_value_usd
+        description: Revenue over distinct orders.
+        tests:
+          - not_null
+      - name: active_customers
+        description: Distinct customers who ordered in the month.
+        tests:
+          - not_null
+      - name: new_customers
+        description: Customers whose first order falls in this month.
+        tests:
+          - not_null
+      - name: retention_rate_pct
+        description: >
+          Retained over prior-month customers. Null for the first month of the
+          window only.
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: revenue_yoy_pct
+        description: >
+          Revenue growth against the same month a year earlier. Null for the
+          first twelve months, which have no prior year in the data — a real
+          absence that must render as blank, not as -100%.
+      - name: units_yoy_pct
+        description: Unit growth against the same month a year earlier.
+      - name: gross_margin_yoy_pct
+        description: Gross margin growth against the same month a year earlier.
+      - name: average_order_value_yoy_pct
+        description: AOV growth against the same month a year earlier.
+      - name: active_customers_yoy_pct
+        description: Active customer growth against the same month a year earlier.

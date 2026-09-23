@@ -1,0 +1,5 @@
+month_start_date,region,category,segment,quantity,net_revenue_usd,cogs_usd,returned_quantity,refund_usd
+2024-01-01,North America,Electronics,SMB,10,1000.00,600.00,1,100.00
+2024-01-01,North America,Electronics,SMB,20,2000.00,1400.00,0,0.00
+2024-01-01,EMEA,Apparel,Consumer,5,500.00,200.00,2,200.00
+2024-02-01,North America,Electronics,SMB,8,800.00,500.00,0,0.00

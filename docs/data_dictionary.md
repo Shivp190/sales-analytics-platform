@@ -49,6 +49,20 @@ the row's own load timestamp and that of the record it depends on. See
   FY2024 runs 2024-02-01 through 2025-01-31. Set by the
   `fiscal_year_start_month` var.
 
+## KPI layer (`kpi`)
+
+The presentation layer Power BI connects to. Definitions in
+[kpi_definitions.md](kpi_definitions.md).
+
+| Model | Grain | Notes |
+|---|---|---|
+| `kpi_sales_monthly` | month × region × category × segment | Additive line measures only. `orders_touching_slice` counts an order in every category it touches and never sums to the company order count. |
+| `kpi_customer_monthly` | month × region × segment | AOV, acquisition, retention, active customers. No category — 76% of orders span several. |
+| `kpi_executive_summary` | month, company-wide | Headline KPIs with prior-year values and YoY. The one table where customer counts are exact. |
+
+Cancelled orders are excluded from all three. Ratios are stored alongside their
+numerator and denominator, because none of them is additive.
+
 ## Supporting layers
 
 | Model | Layer | Purpose |

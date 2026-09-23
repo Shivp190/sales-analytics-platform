@@ -69,6 +69,11 @@ class GeneratorConfig:
     end_date: date = DEFAULT_END_DATE
     output_dir: Path = REPO_ROOT / "data" / "raw"
     late_batch: bool = False
+    # Whether to refresh docs/data_quality_injections.md in the repository.
+    # Off by default: the doc describes the shipping dataset, and every test
+    # fixture that generates into a temp directory would otherwise overwrite it
+    # with whatever scale that fixture happened to use. The CLI turns it on.
+    write_repo_docs: bool = False
     # Pin a table's size independently of ``scale``. Useful for a small catalogue
     # against a large fact table, and for proving that one table's size does not
     # perturb another's contents.

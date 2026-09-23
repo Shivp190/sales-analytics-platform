@@ -94,6 +94,9 @@ def generate(
         scale=settings.generator_scale if scale is None else scale,
         output_dir=output_dir,
         late_batch=late_batch,
+        # An explicit `ingest generate` is what refreshes the committed
+        # description of the dataset; library callers and tests do not.
+        write_repo_docs=True,
     )
     result = generate_dataset(generator_config)
 

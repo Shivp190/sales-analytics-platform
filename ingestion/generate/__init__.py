@@ -142,7 +142,12 @@ def generate_dataset(config: GeneratorConfig, repo_root: Path = REPO_ROOT) -> Ge
     paths = write_frames(frames, config.output_dir)
     write_injection_json(manifest, config.output_dir)
     write_summary_json(manifest, paths, config.output_dir)
-    write_injection_markdown(manifest, repo_root)
+    # The manifest JSON always lands beside its own CSVs; the repository doc is
+    # only refreshed on an explicit run, so a test fixture generating a 2%-scale
+    # dataset into a temp directory cannot rewrite the committed description of
+    # the shipping one.
+    if config.write_repo_docs:
+        write_injection_markdown(manifest, repo_root)
 
     elapsed = time.perf_counter() - started
     for name, frame in frames.items():

@@ -10,6 +10,9 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from ingestion.generate import generate_dataset
+from ingestion.generate.config import GeneratorConfig
+
 EXPECTED_ISSUE_KEYS = {
     "duplicate_order_line",
     "customer_text_casing",
@@ -136,3 +139,21 @@ def test_markdown_manifest_is_written_and_lists_every_issue(repo_root) -> None:
     doc = (repo_root / "docs" / "data_quality_injections.md").read_text(encoding="utf-8")
     for issue_key in EXPECTED_ISSUE_KEYS:
         assert issue_key in doc, f"{issue_key} missing from data_quality_injections.md"
+
+
+def test_generating_elsewhere_leaves_the_committed_doc_alone(tmp_path, repo_root) -> None:
+    """The repository doc describes the shipping dataset, not a test fixture.
+
+    It used to be rewritten on every call to generate_dataset, so any fixture
+    generating a 2%-scale dataset into a temp directory would silently replace
+    the committed description of the full one — and did, in one commit. The
+    refresh is now opt-in and only `ingest generate` asks for it.
+    """
+    doc_path = repo_root / "docs" / "data_quality_injections.md"
+    before = doc_path.read_text(encoding="utf-8")
+
+    generate_dataset(GeneratorConfig(seed=7, scale=0.01, output_dir=tmp_path))
+
+    assert doc_path.read_text(encoding="utf-8") == before
+    # The manifest still lands beside the CSVs it describes.
+    assert (tmp_path / "_injection_manifest.json").exists()

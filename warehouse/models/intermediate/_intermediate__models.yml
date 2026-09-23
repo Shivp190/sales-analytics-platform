@@ -150,3 +150,141 @@ models:
         description: Name of the federal holiday.
         tests:
           - not_null
+
+  # --- KPI inputs (Phase 7) -------------------------------------------------
+  - name: int_sales_enriched
+    description: >
+      fact_sales with the attributes the KPI layer slices by, joined once.
+      Cancelled lines are filtered here rather than in each KPI model, so the
+      exclusion docs/kpi_definitions.md states once is enforced once. Anything
+      reading this model is already looking at completed business.
+    columns:
+      - name: order_line_id
+        description: Natural key of the order line.
+        tests:
+          - not_null
+          - unique
+      - name: month_start_date
+        description: First day of the month the order falls in, from dim_date.
+        tests:
+          - not_null
+      - name: region
+        description: Continental grouping of the sales territory.
+        tests:
+          - not_null
+      - name: category
+        description: Product category as at the order date.
+        tests:
+          - not_null
+      - name: segment
+        description: Customer segment held when the order was placed.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Consumer', 'SMB', 'Enterprise']
+      - name: customer_id
+        description: Natural key of the customer, for distinct counts across versions.
+        tests:
+          - not_null
+      - name: quantity
+        description: Units sold.
+        tests:
+          - not_null
+      - name: net_revenue_usd
+        description: Net revenue in USD at the order-date rate.
+        tests:
+          - not_null
+      - name: cogs_usd
+        description: Cost of goods sold, valued at the cost in force on the order date.
+        tests:
+          - not_null
+
+  - name: int_returns_enriched
+    description: >
+      fact_returns with the originating sale's month and attributes. Month comes
+      from order_date_key, not return_date_key: returns attribute to the
+      order-date cohort, so the numerator and denominator of return rate
+      describe the same period and the same dimension versions.
+    columns:
+      - name: return_id
+        description: Natural key of the return.
+        tests:
+          - not_null
+          - unique
+      - name: order_line_id
+        description: Order line being returned.
+        tests:
+          - not_null
+      - name: month_start_date
+        description: Month of the originating sale. What the KPI models group on.
+        tests:
+          - not_null
+      - name: return_month_start_date
+        description: >
+          Month the item actually came back. Carried for the returns page, not
+          used by the KPI models.
+        tests:
+          - not_null
+      - name: returned_quantity
+        description: Units returned.
+        tests:
+          - not_null
+      - name: refund_usd
+        description: Refund in USD at the return-date rate.
+        tests:
+          - not_null
+
+  - name: int_customer_monthly_activity
+    description: >
+      One row per customer per month they ordered in, with the region and
+      segment held at the time. The basis for acquisition, retention and active
+      customer counts. First order is derived from completed orders here rather
+      than taken from dim_customer.first_order_date, which includes cancelled
+      ones — see docs/kpi_definitions.md.
+    columns:
+      - name: customer_id
+        description: Natural key of the customer.
+        tests:
+          - not_null
+      - name: month_start_date
+        description: Month the customer ordered in.
+        tests:
+          - not_null
+      - name: region
+        description: Region held when the orders were placed.
+        tests:
+          - not_null
+      - name: segment
+        description: Segment held when the orders were placed.
+        tests:
+          - not_null
+      - name: first_order_month
+        description: Month of the customer's first completed order.
+        tests:
+          - not_null
+      - name: is_new_customer
+        description: >
+          True in the month of the first completed order. The acquisition flag,
+          evaluated once here so every consumer agrees.
+        tests:
+          - not_null
+      - name: orders
+        description: Distinct orders placed in the month.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+      - name: revenue_usd
+        description: Net revenue in USD.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [customer_id, month_start_date, region, segment]
+      - dbt_utils.expression_is_true:
+          name: int_customer_monthly_activity_first_order_not_after_activity
+          arguments:
+            expression: first_order_month <= month_start_date
