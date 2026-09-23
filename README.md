@@ -4,7 +4,7 @@ End-to-end analytics engineering project: deterministic synthetic sales data plu
 ingested with Python into PostgreSQL, modelled into a dimensional warehouse with dbt, tested for
 data quality, and surfaced in a Power BI executive dashboard.
 
-> Status: **Phase 9 — CI/CD**. See [PLAN.md](PLAN.md) for the full build plan.
+> Status: **Phase 10 — Power BI layer**. See [PLAN.md](PLAN.md) for the full build plan.
 
 ## Architecture
 
@@ -497,6 +497,45 @@ tolerance now widens at low scale, and the test covering changes that predate th
 replay window skips when that scenario is absent from a smaller dataset rather
 than failing.
 
+## Power BI
+
+`bi/powerbi/` holds everything around the report — the visuals themselves are
+built by hand in Desktop.
+
+| File | What it is |
+|---|---|
+| `measures.dax` | Every KPI as DAX, with YTD, prior-year and YoY |
+| `theme.json` | Palette and visual defaults |
+| `dashboard_spec.md` | Four pages, wireframed, with the fields for each visual |
+| `setup_guide.md` | Connecting as `bi_reader`, relationships, date table, validation |
+
+**The DAX runs against the star, not the KPI tables.** Those are aggregated to
+month, which is the wrong grain for a report that drills to a product. So the
+measures reimplement the definitions over `fact_sales` and the dimensions, and
+the KPI tables become the validation target — two routes to the same
+definitions, which must agree:
+
+```
+Revenue, all months   $270,963,401.74
+Months                44  (2023-01 … 2026-08)
+Gross margin          18.1%
+Return rate (units)   8.10%
+Revenue YoY %         blank for 2023-01 … 2023-12
+Retention Rate        blank for 2023-01 only
+```
+
+Four modelling decisions change the numbers rather than the convenience, and the
+setup guide says what breaks if each is skipped: marking `dim_date` as the date
+table; making `fact_returns[order_date_key]` the *active* date relationship and
+`return_date_key` the inactive one; counting customers on `customer_id` rather
+than the SCD2 `customer_key`; and keeping the `is_cancelled` filter in a base
+measure so new measures inherit it.
+
+One measure deliberately refuses to answer. `[AOV by Category Guard]` renders an
+explanation rather than a number when a visual is sliced by product, because 76%
+of orders span more than one category and average order value is undefined per
+category. The alternative is a figure that looks authoritative and is not.
+
 ## Repo layout
 
 ```
@@ -542,6 +581,7 @@ data/raw/      generated CSVs (gitignored)
 
 - [Architecture](docs/architecture.md)
 - [KPI definitions](docs/kpi_definitions.md) — the contract the models and DAX must both match
+- [Dashboard specification](bi/powerbi/dashboard_spec.md) and [Power BI setup guide](bi/powerbi/setup_guide.md)
 - [Data dictionary](docs/data_dictionary.md)
 - Architecture decision records:
   - [ADR-0001 — SCD2 history from a replayed loader timeline](docs/adr/0001-scd2-via-replayed-snapshots.md)

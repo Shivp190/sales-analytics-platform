@@ -30,7 +30,12 @@ logs/
 # the same reason uv.lock is committed.
 
 # Power BI
+# PBIP stores the report and model as readable JSON/TMDL, which is the point of
+# using it -- those files are committed. What is excluded is the local cache and
+# per-user settings PBIP writes alongside them, and the binary .pbix entirely.
 bi/powerbi/**/.pbi/
+bi/powerbi/**/localSettings.json
+bi/powerbi/**/cache.abf
 *.pbix
 
 # OS / editors

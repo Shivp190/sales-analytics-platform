@@ -400,6 +400,41 @@ and catalog inlined, so the published site is one file with nothing to fetch.
 A second job deploys it to GitHub Pages, gated on `main` — pull requests still
 build the docs and prove they generate, but deploy nothing.
 
+## BI layer (Phase 10)
+
+`bi/powerbi/` holds everything around the report: the measures, the theme, the
+page specs, and the setup guide. The `.pbix` visuals are built by hand in
+Desktop — that part is not automatable and PLAN.md says so.
+
+**The DAX runs against the star, not the KPI tables.** The `kpi_` models are
+pre-aggregated to month, which is the wrong grain for a report that drills to a
+product or a day. So `measures.dax` reimplements the definitions over
+`fact_sales`, `fact_returns` and the dimensions, and the KPI tables become the
+*validation target*: two routes to the same definitions — DAX over the star, SQL
+over the facts — that must agree. `kpi_executive_summary` is loaded into the
+model for exactly that comparison and hidden once it passes.
+
+**Four modelling decisions change numbers rather than convenience**, and the
+setup guide says what breaks if each is skipped:
+
+- `dim_date` must be marked as the date table. Unmarked, the time-intelligence
+  functions return plausible results that are wrong at year boundaries.
+- `fact_returns` gets **two** relationships to `dim_date`. `order_date_key` is
+  active, because return rate is defined by order-date cohort; `return_date_key`
+  is inactive and reached through `USERELATIONSHIP` only for the
+  "what came back this month" view. Backwards, return rate silently shifts by
+  the returns lag.
+- Customer counts use `dim_customer[customer_id]`, never `customer_key`: the
+  dimension is Type 2, so counting keys counts an upgraded customer twice.
+- The `is_cancelled = FALSE` filter lives in a base measure, so a new measure
+  built on `[Revenue]` inherits it rather than having to remember it.
+
+**One measure deliberately refuses to answer.** `[AOV by Category Guard]`
+renders an explanation instead of a number when the visual is sliced by a
+product attribute, because 76% of orders span more than one category and average
+order value is undefined per category. The alternative is a figure that looks
+authoritative and is not.
+
 ## Principles
 
 - Raw is immutable and reloadable; all cleaning happens in dbt.
