@@ -42,6 +42,20 @@ models:
         description: Territory held during this version.
         tests:
           - not_null
+      - name: first_name
+        description: Given name as at this version.
+      - name: last_name
+        description: Family name as at this version.
+      - name: email
+        description: Lower-cased email as at this version.
+      - name: company_name
+        description: Company as at this version; null for consumers.
+      - name: signup_date
+        description: Date the customer signed up. Anchors version one's valid_from.
+      - name: acquisition_channel
+        description: How the customer was acquired. Carried on every version.
+      - name: country_code
+        description: Country as at this version.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -115,6 +129,20 @@ models:
               arguments:
                 min_value: 0
                 strictly: true
+      - name: product_name
+        description: Display name as at this version.
+      - name: category
+        description: Top-level category as at this version.
+      - name: subcategory
+        description: Category subdivision as at this version.
+      - name: brand
+        description: Brand as at this version.
+      - name: launch_date
+        description: Date the product became available.
+      - name: is_active
+        description: Whether the product was still sold as at this version.
+      - name: price_change_reason
+        description: Why the price moved into this version.
       - name: unit_cost_usd
         description: Unit cost in force during this version; COGS is valued at this.
         tests:
@@ -199,6 +227,35 @@ models:
         description: Cost of goods sold, valued at the cost in force on the order date.
         tests:
           - not_null
+      - name: gross_margin_usd
+        description: net_revenue_usd less cogs_usd.
+      - name: order_id
+        description: "{{ doc('order_id') }}"
+      - name: date_key
+        description: Order date as an integer yyyymmdd.
+      - name: customer_key
+        description: Customer dimension version valid on the order date.
+      - name: product_key
+        description: Product dimension version valid on the order date.
+      - name: region_key
+        description: Sales territory as of the order date.
+      - name: year_number
+        description: Calendar year of the order.
+      - name: quarter_of_year
+        description: Calendar quarter of the order.
+      - name: country_name
+        description: Country of the order's territory.
+      - name: sales_territory
+        description: Territory name, the finest level of the geography.
+      - name: subcategory
+        description: Category subdivision as at the order date.
+      - name: cohort_month
+        description: Month of the customer's first order, repeated on every row.
+      - name: first_order_date
+        description: >
+          The customer's first order date from dim_customer, which counts
+          cancelled orders too. The KPI layer's acquisition month is derived
+          separately in int_customer_monthly_activity — see kpi_definitions.md.
 
   - name: int_returns_enriched
     description: >
@@ -234,6 +291,26 @@ models:
         description: Refund in USD at the return-date rate.
         tests:
           - not_null
+      - name: order_date_key
+        description: Date of the originating sale, as an integer yyyymmdd.
+      - name: return_date_key
+        description: Date the return was recorded, as an integer yyyymmdd.
+      - name: customer_key
+        description: Customer version valid when the sale happened.
+      - name: product_key
+        description: Product version valid when the sale happened.
+      - name: region_key
+        description: Sales territory of the originating sale.
+      - name: region
+        description: Continental grouping of the originating sale's territory.
+      - name: category
+        description: Product category as at the originating sale.
+      - name: segment
+        description: "{{ doc('segment_at_order_time') }}"
+      - name: reason_code
+        description: Why the item came back.
+      - name: item_condition
+        description: Condition the item came back in.
 
   - name: int_customer_monthly_activity
     description: >
@@ -280,6 +357,8 @@ models:
         description: Net revenue in USD.
         tests:
           - not_null
+      - name: units_sold
+        description: Units the customer bought in the month.
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:

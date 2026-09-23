@@ -296,6 +296,36 @@ models:
               arguments:
                 min_value: 0
                 max_value: 1
+      - name: order_lines
+        description: Order lines in the month. Not a count of orders.
+      - name: cogs_usd
+        description: Cost of goods sold, valued at the cost in force on each order date.
+      - name: gross_margin_usd
+        description: revenue_usd less cogs_usd.
+      - name: returned_units
+        description: Units returned, attributed to the month of the originating sale.
+      - name: refund_usd
+        description: Refunds in USD, attributed to the month of the originating sale.
+      - name: net_revenue_after_refunds_usd
+        description: revenue_usd less refund_usd.
+      - name: return_rate_value_pct
+        description: refund_usd over revenue_usd, by order-date cohort.
+      - name: retained_customers
+        description: Customers active in both this month and the prior month.
+      - name: prior_month_customers
+        description: >
+          Active customers a month earlier — the denominator of retention. Null
+          in the first month of the window.
+      - name: prior_year_revenue_usd
+        description: Revenue in the same month a year earlier. Null for the first twelve months.
+      - name: prior_year_units_sold
+        description: Units sold in the same month a year earlier.
+      - name: prior_year_gross_margin_usd
+        description: Gross margin in the same month a year earlier.
+      - name: prior_year_average_order_value_usd
+        description: Average order value in the same month a year earlier.
+      - name: prior_year_active_customers
+        description: Active customers in the same month a year earlier.
       - name: revenue_yoy_pct
         description: >
           Revenue growth against the same month a year earlier. Null for the

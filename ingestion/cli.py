@@ -271,6 +271,38 @@ def dq_publish(
             typer.echo(f"  {result.status:<8} {result.node_name}")
 
 
+@app.command("data-dictionary")
+def data_dictionary(
+    target_dir: Path | None = typer.Option(
+        None, "--target-dir", help="dbt target/ directory holding the artifacts."
+    ),
+    output: Path | None = typer.Option(None, "--output", help="Where to write the dictionary."),
+) -> None:
+    """Generate docs/data_dictionary.md from dbt's manifest and catalogue."""
+    from ingestion.quality import generate
+
+    settings = Settings.from_env()
+    _configure_logging(settings.log_level)
+
+    directory = target_dir or DEFAULT_TARGET_DIR
+    destination = output or (REPO_ROOT / "docs" / "data_dictionary.md")
+
+    try:
+        models, undocumented = generate(directory, destination)
+    except FileNotFoundError as exc:
+        typer.secho(str(exc), fg=typer.colors.RED, err=True)
+        raise typer.Exit(code=1) from exc
+
+    typer.echo(f"wrote {destination.relative_to(REPO_ROOT)} — {models} models")
+    if undocumented:
+        typer.secho(
+            f"{undocumented} column(s) have no description; they are listed in the document",
+            fg=typer.colors.YELLOW,
+        )
+    else:
+        typer.secho("every column is documented", fg=typer.colors.GREEN)
+
+
 @app.command("dq-summary")
 def dq_summary(
     limit: int = typer.Option(20, "--limit", help="Rows to show."),

@@ -1,6 +1,24 @@
 version: 2
 
 models:
+  # --- shared typing and rule evaluation -----------------------------------
+  # Ephemeral: inlined into the models that consume them, so they create no
+  # database objects and have no columns to describe here. They exist so the
+  # clean and rejected models cannot disagree about what counts as a bad row.
+  - name: base_order_lines
+    description: >
+      Typing, dedupe and hard-rule evaluation for order lines, shared by
+      stg_order_lines and stg_order_lines_rejected. Labels each row with a
+      rejection_reason rather than dropping it; the two consuming models split
+      on that column. See ADR-0004.
+
+  - name: base_returns
+    description: >
+      Typing and hard-rule evaluation for returns, shared by stg_returns and
+      stg_returns_rejected. Implements the rejection cascade: a return whose
+      originating order line was rejected cannot be attributed to a sale, so it
+      is rejected too. See ADR-0004.
+
   # --- reference -----------------------------------------------------------
   - name: stg_regions
     description: Sales territory hierarchy, one row per territory.
@@ -19,6 +37,8 @@ models:
           - accepted_values:
               arguments:
                 values: ['US', 'CA', 'MX', 'UK', 'DE']
+      - name: country_name
+        description: Full country name, for report labels.
       - name: region
         description: Continental grouping the country rolls up to.
         tests:
@@ -32,6 +52,10 @@ models:
           - accepted_values:
               arguments:
                 values: ['USD', 'CAD', 'MXN', 'GBP', 'EUR']
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
   - name: stg_products
     description: >
       Product catalogue, deduplicated on product_id. Category, subcategory and
@@ -70,6 +94,10 @@ models:
         description: Whether the product is still sold.
         tests:
           - not_null
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
 
   - name: stg_product_price_history
     description: >
@@ -113,6 +141,10 @@ models:
         description: Why the price changed.
         tests:
           - not_null
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
     tests:
       - dbt_utils.expression_is_true:
           name: stg_product_price_history_cost_below_price
@@ -171,6 +203,10 @@ models:
         description: Country the customer belongs to.
         tests:
           - not_null
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
 
   - name: stg_customer_changes
     description: >
@@ -211,6 +247,10 @@ models:
           - not_null
 
   # --- transactions --------------------------------------------------------
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
   - name: stg_orders
     description: >
       Order headers, deduplicated on order_id, with the territory and currency
@@ -253,6 +293,8 @@ models:
               arguments:
                 to: ref('stg_regions')
                 field: territory_id
+      - name: country_code
+        description: Country of the order's territory, as of the order date.
       - name: currency_code
         description: Currency the order's line amounts are denominated in.
         tests:
@@ -287,6 +329,12 @@ models:
           the order date. The incremental fact load must still pick these up.
         tests:
           - not_null
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
+      - name: source_file
+        description: "{{ doc('source_file') }}"
 
   - name: stg_order_lines
     description: >
@@ -341,6 +389,12 @@ models:
         description: Gross less discount, in local currency.
         tests:
           - not_null
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
+      - name: source_file
+        description: "{{ doc('source_file') }}"
     tests:
       - dbt_utils.expression_is_true:
           name: stg_order_lines_net_reconciles_to_gross_less_discount
@@ -349,13 +403,37 @@ models:
   - name: stg_order_lines_rejected
     description: >
       Order lines that failed a hard rule, kept so the volume of bad data stays
-      measurable. Counts here reconcile exactly to the generator's injection
-      manifest — see tests/test_staging.py.
+      measurable. Every column means what it does on stg_order_lines — these are
+      rejected rows, not different data — plus the reason they were rejected.
+      Counts here reconcile exactly to the generator's injection manifest — see
+      tests/test_staging.py.
     columns:
       - name: order_line_id
         description: Natural key of the rejected line.
         tests:
           - not_null
+      - name: order_id
+        description: "{{ doc('order_id') }}"
+      - name: line_number
+        description: Position of the line within its order.
+      - name: product_id
+        description: Product referenced. May not exist — that is one rejection reason.
+      - name: quantity
+        description: Units. May be non-positive — that is the other rejection reason.
+      - name: unit_price_local
+        description: Unit price in the order's local currency.
+      - name: gross_amount_local
+        description: quantity * unit price, before discount, in local currency.
+      - name: discount_amount_local
+        description: Discount applied to the line, in local currency.
+      - name: net_amount_local
+        description: Gross less discount, in local currency.
+      - name: source_file
+        description: "{{ doc('source_file') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
       - name: rejection_reason
         description: Which hard rule the row failed.
         tests:
@@ -424,17 +502,40 @@ models:
           - accepted_values:
               arguments:
                 values: ['unopened', 'opened', 'used', 'damaged']
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
   - name: stg_returns_rejected
     description: >
       Returns that cannot be attributed to a surviving sale. Not an injected
       defect in itself — the downstream consequence of one, which would
       otherwise surface as an unexplained referential failure in the facts.
+      Columns mean what they do on stg_returns.
     columns:
       - name: return_id
         description: Natural key of the rejected return.
         tests:
           - not_null
           - unique
+      - name: order_line_id
+        description: Order line referenced. May not exist — that is the usual rejection reason.
+      - name: order_id
+        description: "{{ doc('order_id') }}"
+      - name: return_date
+        description: Date the return was recorded.
+      - name: returned_quantity
+        description: Units returned. May be non-positive — the other rejection reason.
+      - name: refund_amount_local
+        description: Refund in the order's local currency.
+      - name: reason_code
+        description: Why the item came back.
+      - name: item_condition
+        description: Condition the item came back in.
+      - name: loaded_at
+        description: "{{ doc('loaded_at') }}"
+      - name: batch_id
+        description: "{{ doc('batch_id') }}"
       - name: rejection_reason
         description: Which hard rule the row failed.
         tests:

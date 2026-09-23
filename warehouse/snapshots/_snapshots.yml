@@ -38,6 +38,22 @@ snapshots:
         description: Date the customer signed up. Never changes; anchors version one.
         tests:
           - not_null
+      - name: first_name
+        description: Given name as at dbt_valid_from.
+      - name: last_name
+        description: Family name as at dbt_valid_from.
+      - name: email
+        description: Lower-cased email as at dbt_valid_from. Tracked, so a change makes a version.
+      - name: company_name
+        description: Company as at dbt_valid_from; null for consumers.
+      - name: acquisition_channel
+        description: How the customer was acquired. Tracked, though it does not change in practice.
+      - name: country_code
+        description: Country as at dbt_valid_from, following the territory.
+      - name: dbt_updated_at
+        description: >
+          Same value as dbt_valid_from: the business as-of date of the replay
+          step that observed this version, not the wall clock. See ADR-0001.
 
   - name: snap_products
     description: >
@@ -66,3 +82,15 @@ snapshots:
         description: Whether the product was still sold as at dbt_valid_from.
         tests:
           - not_null
+      - name: product_name
+        description: Display name as at dbt_valid_from.
+      - name: subcategory
+        description: Category subdivision as at dbt_valid_from.
+      - name: brand
+        description: Brand as at dbt_valid_from.
+      - name: launch_date
+        description: Date the product became available. Does not change.
+      - name: dbt_valid_to
+        description: Business date the version was superseded; null on the current row.
+      - name: dbt_updated_at
+        description: Same value as dbt_valid_from. See ADR-0001.

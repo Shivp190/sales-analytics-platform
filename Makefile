@@ -18,6 +18,7 @@ PG_CONTAINER ?= sales_analytics_pg
 .PHONY: help install check-env up down psql db-check db-reset generate \
         generate-small generate-late ingest ingest-csv ingest-fx replay replay-dates \
         verify-incremental dq dq-publish dq-summary dq-breakage db-init docs-serve \
+        data-dictionary \
         dbt-deps dbt-build dbt-test freshness test lint format docs all clean
 
 # Replay cadence, in months. 1 walks every month-end of the warehouse window
@@ -255,6 +256,12 @@ docs: check-env ## Generate dbt docs, including a self-contained static page
 docs-serve: check-env ## Serve the dbt docs site locally
 	$(DBT) docs serve
 
+# Derived from the same YAML dbt reads, joined with the catalogue's real column
+# types. A dictionary maintained by hand is wrong within a month.
+data-dictionary: check-env ## Regenerate docs/data_dictionary.md from dbt's artifacts
+	$(DBT) docs generate --static --quiet
+	$(UV) run ingest data-dictionary
+
 lint:  ## Run ruff and sqlfluff
 	$(UV) run ruff check .
 	$(UV) run ruff format --check .
@@ -284,6 +291,7 @@ all:  ## Full pipeline from an empty database
 	$(MAKE) replay
 	$(MAKE) dbt-build
 	$(MAKE) docs
+	$(MAKE) data-dictionary
 
 clean:  ## Remove generated data and caches
 	rm -rf data/raw/*.csv .pytest_cache .ruff_cache warehouse/target warehouse/logs

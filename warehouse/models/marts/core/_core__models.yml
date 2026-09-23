@@ -21,6 +21,12 @@ models:
         description: 1-based position of this version in the customer's timeline.
         tests:
           - not_null
+      - name: first_name
+        description: Given name as at this version.
+      - name: last_name
+        description: Family name as at this version.
+      - name: company_name
+        description: Company, for business segments only; null for consumers.
       - name: full_name
         description: First and last name joined, for report labels.
         tests:
@@ -282,14 +288,42 @@ models:
           - not_null
       - name: holiday_name
         description: Name of the holiday, null on ordinary days.
+      - name: day_of_month
+        description: Day within the month, 1 to 31.
+      - name: day_of_year
+        description: Day within the year, 1 to 366.
+      - name: day_of_week_name_short
+        description: Abbreviated weekday name, for narrow axis labels.
+      - name: week_of_year
+        description: Week number under the locale's convention.
+      - name: iso_week_of_year
+        description: ISO-8601 week number, which is what a Monday-start week reports.
+      - name: iso_week_start_date
+        description: Monday of the ISO week.
+      - name: iso_week_end_date
+        description: Sunday of the ISO week.
       - name: month_of_year
         description: Calendar month number.
+      - name: month_name
+        description: Full month name.
+      - name: month_name_short
+        description: Abbreviated month name, for narrow axis labels.
       - name: month_start_date
-        description: First day of the calendar month. The KPI layer's monthly grain.
+        description: "{{ doc('month_start_date') }}"
+      - name: month_end_date
+        description: Last day of the calendar month.
       - name: quarter_of_year
         description: Calendar quarter number.
+      - name: quarter_start_date
+        description: First day of the calendar quarter.
+      - name: quarter_end_date
+        description: Last day of the calendar quarter.
       - name: year_number
         description: Calendar year.
+      - name: year_start_date
+        description: First day of the calendar year.
+      - name: year_end_date
+        description: Last day of the calendar year.
       - name: fiscal_year_number
         description: >
           Fiscal year, labelled by the calendar year it starts in. FY2024 runs
@@ -323,9 +357,17 @@ models:
                 to: ref('stg_order_lines')
                 field: order_line_id
       - name: order_id
-        description: Order the line belongs to.
+        description: "{{ doc('order_id') }}"
         tests:
           - not_null
+      - name: line_number
+        description: Position of the line within its order.
+      - name: order_date
+        description: Date the order was placed. date_key is the same date as an integer.
+      - name: order_channel
+        description: Channel the order came through.
+      - name: unit_price_local
+        description: Unit price in the order's local currency, before discount.
       - name: date_key
         description: Order date, as an integer yyyymmdd.
         tests:
@@ -471,6 +513,11 @@ models:
         description: Order the returned line belongs to.
         tests:
           - not_null
+      - name: return_date
+        description: Date the return was recorded. return_date_key is the same date as an integer.
+      - name: currency_code
+        description: >
+          Currency of the originating order, which the refund was issued in.
       - name: return_date_key
         description: Date the return was recorded, as an integer yyyymmdd.
         tests:
