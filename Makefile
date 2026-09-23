@@ -17,7 +17,7 @@ PG_CONTAINER ?= sales_analytics_pg
 
 .PHONY: help install check-env up down psql db-check db-reset generate \
         generate-small generate-late ingest ingest-csv ingest-fx replay replay-dates \
-        verify-incremental dq dq-publish dq-summary dq-breakage \
+        verify-incremental dq dq-publish dq-summary dq-breakage db-init docs-serve \
         dbt-deps dbt-build dbt-test freshness test lint format docs all clean
 
 # Replay cadence, in months. 1 walks every month-end of the warehouse window
@@ -56,6 +56,32 @@ down: check-env  ## Stop Postgres (keeps the named volume)
 
 psql: check-env  ## Open a psql shell against the dev database
 	$(COMPOSE) exec $(PG_SERVICE) psql -U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)"
+
+# Applies the schema and role bootstrap to a database the container entrypoint
+# never ran against. docker-compose runs docker/initdb/ automatically on first
+# start; a GitHub Actions `services:` container ignores that directory entirely,
+# so CI calls this instead. Uses a local psql client rather than `compose exec`,
+# because in CI there is no compose project to exec into.
+db-init: check-env  ## Create schemas and the bi_reader role via a local psql client
+	@command -v psql > /dev/null || { \
+		echo "error: psql not found. db-init targets a database with no container"; \
+		echo "       entrypoint (CI). For local development use 'make up', which"; \
+		echo "       runs docker/initdb/ automatically."; \
+		exit 1; \
+	}
+	@PGPASSWORD="$(POSTGRES_PASSWORD)" psql -v ON_ERROR_STOP=1 -q \
+		-h "$(POSTGRES_HOST)" -p "$(POSTGRES_PORT)" \
+		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" \
+		-f docker/initdb/01_schemas.sql
+	@PGPASSWORD="$(POSTGRES_PASSWORD)" psql -v ON_ERROR_STOP=1 -q \
+		-h "$(POSTGRES_HOST)" -p "$(POSTGRES_PORT)" \
+		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" \
+		-v bi_user="$(BI_READER_USER)" \
+		-v bi_password="$(BI_READER_PASSWORD)" \
+		-v owner="$(POSTGRES_USER)" \
+		-v db_name="$(POSTGRES_DB)" \
+		-f docker/sql/bi_reader.sql
+	@echo "schemas and bi_reader ready on $(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)"
 
 db-check: check-env  ## Verify schemas, bi_reader role, and its grants
 	@$(COMPOSE) exec -T $(PG_SERVICE) psql -v ON_ERROR_STOP=1 -v bi_user="$(BI_READER_USER)" \
@@ -220,8 +246,14 @@ dq-breakage: check-env  ## Break the data on purpose and show the tests catching
 	@$(DBT) build --quiet > /dev/null
 	@echo "restored; audit.dq_results keeps the record of what failed"
 
-docs: check-env ## Generate and serve dbt docs
-	$(DBT) docs generate
+# --static additionally writes target/static_index.html: the same site with the
+# manifest and catalog inlined, so it can be published as a single file with no
+# server and no relative fetches. That is what goes to GitHub Pages.
+docs: check-env ## Generate dbt docs, including a self-contained static page
+	$(DBT) docs generate --static
+
+docs-serve: check-env ## Serve the dbt docs site locally
+	$(DBT) docs serve
 
 lint:  ## Run ruff and sqlfluff
 	$(UV) run ruff check .

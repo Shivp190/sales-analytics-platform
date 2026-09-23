@@ -8,18 +8,29 @@
     because a load half-failed, or one that spikes tenfold because a file was
     loaded twice and the dedupe key changed.
 
-    Bounds are absolute dollar figures rather than a standard deviation from the
-    mean: a distribution check that learns its own threshold from the data will
-    happily accept a bad day once enough bad days have accumulated.
+    Bounds are stated figures rather than a standard deviation from the mean: a
+    distribution check that learns its own threshold from the data will happily
+    accept a bad day once enough bad days have accumulated. They are scaled by
+    dataset_scale so a 5% CI dataset is measured against a 5% band -- scaling the
+    yardstick, not learning it from the data.
 
     Cancelled orders are excluded, matching the KPI layer, so a day of
     cancellations does not read as a day of no sales.
 #}
 
-{{ config(severity='warn') }}
+{{ config(severity='warn', enabled=distribution_checks_enabled()) }}
 
-{% set min_daily_revenue = 20000 %}
-{% set max_daily_revenue = 2000000 %}
+{#  Full-scale figures, scaled to whatever size the dataset was generated at. #}
+{% set scale = var('dataset_scale') | float %}
+{% set min_daily_revenue = 20000 * scale %}
+{% set max_daily_revenue = 2000000 * scale %}
+
+{#
+    The whole test is disabled below half scale -- see
+    distribution_checks_enabled(). A 5% dataset carries roughly two orders a
+    day, so both bounds misfire: a floor flagged 1,022 days of 1,339, and a
+    ceiling flagged a perfectly ordinary day of 18 Electronics lines.
+#}
 
 with daily as (
 

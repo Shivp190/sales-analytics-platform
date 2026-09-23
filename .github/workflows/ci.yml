@@ -1,0 +1,224 @@
+# The full pipeline, from an empty database to a built warehouse, on every pull
+# request. Nothing is mocked: the same Make targets a developer runs locally run
+# here, against a real Postgres 16, so a green run means the quickstart in the
+# README actually works rather than merely having worked once.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # A 5% dataset: ~400 customers and ~3,000 orders. Large enough that the
+  # reconciliation and SCD2 tests are meaningful, small enough to build in
+  # seconds. The generator is seeded, so this is the same data every run.
+  GENERATOR_SCALE: "0.05"
+  POSTGRES_HOST: localhost
+  POSTGRES_PORT: "5432"
+  POSTGRES_DB: sales_analytics
+  POSTGRES_USER: analytics
+  POSTGRES_PASSWORD: ci_postgres_password
+  BI_READER_USER: bi_reader
+  BI_READER_PASSWORD: ci_bi_reader_password
+  DBT_PROFILES_DIR: ${{ github.workspace }}/warehouse
+  DBT_THREADS: "4"
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: sales_analytics
+          POSTGRES_USER: analytics
+          POSTGRES_PASSWORD: ci_postgres_password
+          TZ: UTC
+          PGTZ: UTC
+        ports:
+          - 5432:5432
+        # A service container never runs docker-entrypoint-initdb.d, so the
+        # schemas and the bi_reader role are created by `make db-init` below
+        # rather than on first start as they are under docker-compose.
+        options: >-
+          --health-cmd "pg_isready -U analytics -d sales_analytics"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+
+      - name: Set up Python
+        run: uv python install 3.12
+
+      - name: Install dependencies
+        run: uv sync --frozen
+
+      # Written, not copied from .env.example. The Makefile does `include .env`
+      # followed by `export`, and a Make variable assigned in a makefile beats
+      # the inherited environment -- so copying the template would silently
+      # reinstate GENERATOR_SCALE=1.0 and run CI at full scale against a 5%
+      # dataset's thresholds. The file is the single source of truth for both
+      # the generator and dbt's dataset_scale var, so it has to say 0.05 here.
+      - name: Write .env
+        run: |
+          cat > .env <<EOF
+          POSTGRES_HOST=${POSTGRES_HOST}
+          POSTGRES_PORT=${POSTGRES_PORT}
+          POSTGRES_DB=${POSTGRES_DB}
+          POSTGRES_USER=${POSTGRES_USER}
+          POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+          BI_READER_USER=${BI_READER_USER}
+          BI_READER_PASSWORD=${BI_READER_PASSWORD}
+          DBT_TARGET=dev
+          DBT_THREADS=${DBT_THREADS}
+          DATA_RAW_DIR=data/raw
+          GENERATOR_SEED=42
+          GENERATOR_SCALE=${GENERATOR_SCALE}
+          FX_API_BASE_URL=https://api.frankfurter.dev/v1
+          FX_BASE_CURRENCY=USD
+          FX_QUOTE_CURRENCIES=CAD,EUR,GBP,MXN
+          LOG_LEVEL=INFO
+          EOF
+          echo "GENERATOR_SCALE=${GENERATOR_SCALE}"
+
+      - name: Initialise schemas and the bi_reader role
+        run: make db-init
+
+      # Ruff needs nothing but the source, so it runs before the slow steps and
+      # fails fast on a formatting slip.
+      - name: Lint Python
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Install dbt packages
+        run: make dbt-deps
+
+      # `make generate`, not `make generate-small`: the latter hardcodes its own
+      # scale, which would then disagree with the dataset_scale the thresholds
+      # are computed from. This reads GENERATOR_SCALE, the same value dbt does.
+      - name: Generate the dataset
+        run: make generate
+
+      - name: Load into raw
+        run: make ingest
+
+      # Replay builds the SCD2 snapshot history. Without it every customer has
+      # exactly one version and three tests fail by design -- see ADR-0001.
+      # Monthly cadence, matching local runs, so the version counts the tests
+      # reconcile against are the same ones.
+      - name: Replay the loader timeline
+        run: make replay
+
+      - name: Build the warehouse
+        run: make dbt-build
+
+      # Immediately after the build, because every later dbt invocation
+      # overwrites target/run_results.json -- publishing at the end of the job
+      # would record whatever `make freshness` happened to do last instead of
+      # the build itself. `always()` so a red build still leaves its record.
+      - name: Publish build results to audit.dq_results
+        if: always()
+        run: uv run ingest dq-publish
+
+      # sqlfluff's dbt templater compiles the project, and the snapshots' check
+      # strategy queries the target for existing columns -- so this genuinely
+      # needs a built warehouse and cannot run earlier.
+      - name: Lint SQL
+        run: uv run sqlfluff lint warehouse
+
+      - name: Run pytest
+        run: uv run pytest
+
+      - name: Prove the incremental facts equal a full refresh
+        run: make verify-incremental
+
+      - name: Check source freshness
+        run: make freshness
+
+      # Freshness writes sources.json rather than run_results.json, so it needs
+      # its own publish; it lands in the same table.
+      - name: Publish freshness results
+        if: always()
+        run: uv run ingest dq-publish --sources
+
+      - name: Show any warnings or failures
+        if: always()
+        run: uv run ingest dq-summary
+
+      - name: Generate dbt docs
+        run: make docs
+
+      # static_index.html inlines the manifest and catalog, so the published
+      # site is one file with nothing to fetch. Pages needs a directory, and
+      # the entry point has to be called index.html.
+      - name: Assemble the docs site
+        run: |
+          mkdir -p site
+          cp warehouse/target/static_index.html site/index.html
+
+      - name: Upload the docs site for Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Upload dbt docs as a plain artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-docs
+          path: |
+            warehouse/target/manifest.json
+            warehouse/target/catalog.json
+            warehouse/target/static_index.html
+          retention-days: 14
+
+      # The artifacts that explain a red build, kept whether or not it was red.
+      - name: Upload dbt artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dbt-run-artifacts
+          path: |
+            warehouse/target/run_results.json
+            warehouse/target/sources.json
+            warehouse/logs/
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Publishing is a separate job so a pull request still builds the docs and
+  # proves they generate, without deploying anything. Only main deploys.
+  publish-docs:
+    name: Publish dbt docs to Pages
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

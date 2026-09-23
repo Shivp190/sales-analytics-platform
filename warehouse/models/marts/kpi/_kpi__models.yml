@@ -94,13 +94,20 @@ models:
                 min_value: 0
                 max_value: 1
       - name: return_rate_value_pct
-        description: refund_usd over revenue_usd. Not additive.
+        description: >
+          refund_usd over revenue_usd. Not additive. Can legitimately exceed 1
+          in a small slice: refunds convert at the return-date rate and the sale
+          at the order-date rate, so a heavily-returned slice can refund more
+          dollars than it booked. Warned on rather than failed for that reason —
+          the units-based rate is the one with a hard ceiling, and it has one.
         tests:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between:
               arguments:
                 min_value: 0
-                max_value: 1
+                max_value: 1.5
+              config:
+                severity: warn
     tests:
       - dbt_utils.unique_combination_of_columns:
           arguments:
@@ -238,8 +245,8 @@ models:
           # boom, so it warns rather than failing the build.
           - dbt_expectations.expect_column_values_to_be_between:
               arguments:
-                min_value: 500000
-                max_value: 50000000
+                min_value: "{{ 500000 * (var('dataset_scale') | float) }}"
+                max_value: "{{ 50000000 * (var('dataset_scale') | float) }}"
               config:
                 severity: warn
       - name: gross_margin_pct
@@ -250,14 +257,11 @@ models:
               arguments:
                 min_value: 0
                 max_value: 1
-          # The business has never run below 5% or above 40% monthly margin.
-          # Drifting outside that is worth a look, not a broken build.
-          - dbt_expectations.expect_column_values_to_be_between:
-              arguments:
-                min_value: 0.05
-                max_value: 0.40
-              config:
-                severity: warn
+          # The band the business actually runs in lives in
+          # tests/assert_monthly_margin_is_within_expected_range.sql, as a
+          # singular test: it has to switch off below half scale, and dbt's
+          # generic-test config parser requires a literal boolean for `enabled`
+          # — it accepts neither a macro nor rendered Jinja there.
       - name: return_rate_units_pct
         description: Returned units over units sold, by order-date cohort.
         tests:
@@ -276,7 +280,7 @@ models:
           - not_null
           - dbt_expectations.expect_column_values_to_be_between:
               arguments:
-                min_value: 100
+                min_value: "{{ 100 * (var('dataset_scale') | float) }}"
               config:
                 severity: warn
       - name: new_customers

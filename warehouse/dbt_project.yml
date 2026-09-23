@@ -28,6 +28,18 @@ vars:
   # Surrogate-key value for the unknown member every dimension carries, for
   # facts whose reference does not resolve (late-arriving dimension rows).
   unknown_member_key: "-1"
+  # Distribution checks are stated as the figures a full-size business produces,
+  # then scaled by the size of the dataset actually loaded. CI runs at 5%, where
+  # an unscaled "at least $20k of revenue a day" would warn on every single day
+  # and teach everyone to ignore the check. Reads the same GENERATOR_SCALE the
+  # generator uses, so the two can never disagree.
+  # Arrives as a string, so every use site casts it: `100 * var(...)` would
+  # otherwise repeat the string a hundred times, which compiles and then fails
+  # as a SQL syntax error rather than as anything legible.
+  dataset_scale: "{{ env_var('GENERATOR_SCALE', '1.0') }}"
+  # Below this scale, distribution checks are disabled rather than loosened --
+  # see macros/distribution_checks_enabled.sql for why.
+  distribution_check_min_scale: "0.5"
 
 models:
   sales_analytics:

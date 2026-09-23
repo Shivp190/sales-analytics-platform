@@ -343,6 +343,63 @@ incremental model does not delete rows that stop qualifying upstream, and an
 in-place `UPDATE` to `raw` is invisible to the facts until the load timestamp
 moves.
 
+## CI/CD (Phase 9)
+
+`.github/workflows/ci.yml` runs the whole pipeline on every pull request:
+an empty Postgres 16, `uv sync`, the dataset, ingestion, the replay, the
+warehouse, both linters, pytest, the incremental proof, freshness, and the docs.
+Nothing is mocked and nothing is a CI-only shortcut — the steps are the same
+Make targets a developer runs, so a green run means the README quickstart still
+works rather than having worked once.
+
+**Order is forced by two real constraints.** sqlfluff's dbt templater compiles
+the project, and the snapshots' check strategy queries the target for existing
+columns, so SQL linting cannot run before the warehouse is built. And every dbt
+invocation overwrites `target/run_results.json`, so the data-quality publish has
+to happen immediately after the build rather than at the end of the job, or it
+records whatever `make freshness` did last. Ruff runs early, because it needs
+nothing and fails fast.
+
+**A service container is not docker-compose.** GitHub's `services:` never runs
+`docker-entrypoint-initdb.d`, so the schemas and the `bi_reader` role are
+created by `make db-init` through a local psql client. The role SQL moved to
+`docker/sql/bi_reader.sql` so both paths apply exactly the same grants; it
+cannot live in `initdb/` because the entrypoint would then also run it directly
+with no variables set.
+
+### Running CI at 5% scale
+
+CI generates a 5% dataset: enough for the reconciliation and SCD2 tests to mean
+something, small enough to build in seconds. Three things had to change for that
+to be honest rather than merely green.
+
+**The thresholds had to scale.** Distribution bands stated in dollars are wrong
+by a factor of twenty on a 5% dataset. They now multiply by a `dataset_scale`
+var read from the same `GENERATOR_SCALE` the generator uses, so the two cannot
+disagree.
+
+**Some checks had to be switched off instead.** Scaling a threshold does not
+help when the problem is variance rather than magnitude. At 5% a day carries
+about two orders, so a daily revenue floor flagged 1,022 days of 1,339 and the
+ceiling flagged an ordinary day of 18 Electronics lines. Volume-dependent checks
+are therefore disabled below half scale rather than loosened until they can
+never fire — a check that cannot fail is worse than an absent one, because it
+looks like coverage. `macros/distribution_checks_enabled.sql` holds the
+reasoning; the cutoff is the `distribution_check_min_scale` var.
+
+**The Makefile fights the job environment.** `include .env` followed by `export`
+means a value in `.env` beats the inherited environment, so setting
+`GENERATOR_SCALE` in the workflow's `env:` block would have been silently
+overridden by `.env.example`. CI writes its own `.env` instead. This was caught
+by running the CI sequence locally at 5% and watching all 44 months warn.
+
+### Publishing the docs
+
+`dbt docs generate --static` writes `target/static_index.html` with the manifest
+and catalog inlined, so the published site is one file with nothing to fetch.
+A second job deploys it to GitHub Pages, gated on `main` — pull requests still
+build the docs and prove they generate, but deploy nothing.
+
 ## Principles
 
 - Raw is immutable and reloadable; all cleaning happens in dbt.

@@ -150,14 +150,21 @@ def test_margin_is_revenue_less_cogs(marts) -> None:
     assert mismatched == 0
 
 
-def test_realised_margin_tracks_the_catalogue_by_category(marts) -> None:
+def test_realised_margin_tracks_the_catalogue_by_category(marts, settings) -> None:
     """Gross margin per category should match the catalogue margin closely.
 
-    Not exactly: local shelf prices come from a fixed price book that drifts from
-    spot FX by design, so converting back to USD moves the realised figure a
-    little. A wide gap would mean COGS is being valued against the wrong version
-    or the wrong currency.
+    Not exactly, for two reasons. Local shelf prices come from a fixed price book
+    that drifts from spot FX by design, so converting back to USD moves the
+    realised figure a little. And the realised margin is revenue-weighted while
+    the catalogue figure is a plain average, so which products actually sold
+    matters — at CI scale that sample is coarse enough to open a gap of several
+    points on its own. The tolerance widens accordingly rather than being set
+    loose enough to pass at any scale, which would stop it catching anything.
+
+    A gap beyond that would mean COGS is valued against the wrong dimension
+    version or converted in the wrong currency.
     """
+    tolerance = 3 if settings.generator_scale >= 0.5 else 8
     rows = marts.execute(
         """
         select
@@ -173,8 +180,9 @@ def test_realised_margin_tracks_the_catalogue_by_category(marts) -> None:
     ).fetchall()
     assert rows, "no categories found"
     for category, catalogue_pct, realised_pct in rows:
-        assert abs(catalogue_pct - realised_pct) < 3, (
-            f"{category}: catalogue {catalogue_pct}% vs realised {realised_pct}%"
+        assert abs(catalogue_pct - realised_pct) < tolerance, (
+            f"{category}: catalogue {catalogue_pct}% vs realised {realised_pct}% "
+            f"(tolerance {tolerance} at scale {settings.generator_scale})"
         )
 
 

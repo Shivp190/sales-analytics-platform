@@ -20,6 +20,9 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+      # Shared SQL the entrypoint scripts run, kept out of initdb/ so the
+      # entrypoint does not also execute it directly with no variables set.
+      - ./docker/sql:/docker-entrypoint-sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s

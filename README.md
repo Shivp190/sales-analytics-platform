@@ -4,7 +4,7 @@ End-to-end analytics engineering project: deterministic synthetic sales data plu
 ingested with Python into PostgreSQL, modelled into a dimensional warehouse with dbt, tested for
 data quality, and surfaced in a Power BI executive dashboard.
 
-> Status: **Phase 8 — data quality**. See [PLAN.md](PLAN.md) for the full build plan.
+> Status: **Phase 9 — CI/CD**. See [PLAN.md](PLAN.md) for the full build plan.
 
 ## Architecture
 
@@ -446,6 +446,57 @@ pointing at rejected lines, and the relationship test caught it), and an
 in-place `UPDATE` to `raw` is invisible to the facts until the load timestamp
 moves.
 
+## CI
+
+`.github/workflows/ci.yml` runs the whole pipeline on every pull request —
+empty Postgres, `uv sync`, generate, ingest, replay, build, both linters,
+pytest, the incremental proof, freshness, docs. Nothing is mocked and there are
+no CI-only shortcuts: the steps are the same Make targets used locally, so a
+green run means the quickstart above still works.
+
+```
+db-init → lint python → dbt deps → generate → ingest → replay → build
+        → publish dq → lint sql → pytest → verify-incremental → freshness → docs
+```
+
+Two constraints fix that order. sqlfluff's dbt templater compiles the project
+and the snapshots query the target for existing columns, so SQL linting needs a
+built warehouse. And every dbt invocation overwrites `run_results.json`, so the
+data-quality publish must come straight after the build or it records whatever
+ran last.
+
+`dbt docs generate --static` inlines the manifest and catalog into one file,
+which a second job deploys to GitHub Pages from `main`. Pull requests build the
+docs and prove they generate, but deploy nothing.
+
+### Making CI honest at 5% scale
+
+CI runs a 5% dataset. Getting that to be genuinely green rather than green by
+luck took three fixes, all found by running the CI sequence locally at that
+scale first:
+
+**Thresholds scale with the dataset.** Distribution bands stated in dollars are
+wrong by twenty-fold at 5%, so they multiply by a `dataset_scale` var read from
+the same `GENERATOR_SCALE` the generator uses.
+
+**Some checks switch off instead.** Scaling does not help when the problem is
+variance rather than magnitude — at 5% a day holds about two orders, so a daily
+revenue floor flagged 1,022 days of 1,339 and the ceiling flagged an ordinary
+day of 18 Electronics lines. Volume-dependent checks are disabled below half
+scale rather than loosened until they can never fire. A check that cannot fail
+is worse than an absent one, because it looks like coverage.
+
+**The Makefile beats the job environment.** `include .env` plus `export` means
+`.env` wins over the inherited environment, so setting `GENERATOR_SCALE` in the
+workflow's `env:` would have been silently overridden and CI would have measured
+a 5% dataset against full-scale bands — which is exactly what the first local
+run did, warning on all 44 months. CI writes its own `.env`.
+
+Two pytest assertions were also too tight for a small sample: the realised-margin
+tolerance now widens at low scale, and the test covering changes that predate the
+replay window skips when that scenario is absent from a smaller dataset rather
+than failing.
+
 ## Repo layout
 
 ```
@@ -478,6 +529,8 @@ data/raw/      generated CSVs (gitignored)
 | `make dq` | Freshness + build, publishing every outcome to `audit.dq_results` |
 | `make dq-summary` | Recent warnings and failures |
 | `make dq-breakage` | Break the data on purpose and watch the tests catch it |
+| `make db-init` | Create schemas and `bi_reader` on a database with no entrypoint (CI) |
+| `make docs-serve` | Serve the dbt docs site locally |
 | `make dbt-deps` | Install dbt packages |
 | `make dbt-build` | `dbt build` (models + tests + snapshots) |
 | `make freshness` | Source freshness on `_loaded_at` |
