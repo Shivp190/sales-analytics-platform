@@ -1,0 +1,300 @@
+version: 2
+
+models:
+  - name: dim_customer
+    description: >
+      Customer dimension, SCD Type 2. One row per customer per version of their
+      segment, territory, or contact details, plus an unknown member. Facts join
+      on customer_id with the order date inside [valid_from, valid_to), so
+      revenue lands in the segment the customer held at the time.
+    columns:
+      - name: customer_key
+        description: Surrogate key, hashed from customer_id and valid_from. '-1' is the unknown member.
+        tests:
+          - not_null
+          - unique
+      - name: customer_id
+        description: Natural key of the customer. Repeats across versions.
+        tests:
+          - not_null
+      - name: version_number
+        description: 1-based position of this version in the customer's timeline.
+        tests:
+          - not_null
+      - name: full_name
+        description: First and last name joined, for report labels.
+        tests:
+          - not_null
+      - name: email
+        description: >
+          Lower-cased email. Null for the ~1.5% of customers imported without
+          one, and on the unknown member.
+      - name: signup_date
+        description: Date the customer signed up. Anchors version one's valid_from.
+        tests:
+          - not_null
+      - name: segment
+        description: Segment held during this version.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Consumer', 'SMB', 'Enterprise', 'Unknown']
+      - name: acquisition_channel
+        description: How the customer was acquired. Does not change; carried on every version.
+        tests:
+          - not_null
+      - name: territory_id
+        description: Sales territory held during this version.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_region')
+                field: territory_id
+      - name: country_code
+        description: Country held during this version.
+        tests:
+          - not_null
+      - name: first_order_date
+        description: >
+          Date of the customer's first order, repeated across versions. Null
+          until they order — they are in the base but in no cohort yet.
+      - name: cohort_month
+        description: >
+          Month of the first order. Cohort is keyed on first order rather than
+          signup, matching the acquisition definition in docs/kpi_definitions.md.
+      - name: lifetime_order_count
+        description: Distinct orders ever placed; 0 for customers who never ordered.
+        tests:
+          - not_null
+      - name: has_ordered
+        description: Whether the customer has ever ordered.
+        tests:
+          - not_null
+      - name: valid_from
+        description: First date this version applies, inclusive.
+        tests:
+          - not_null
+      - name: valid_to
+        description: First date this version no longer applies; 9999-12-31 when open-ended.
+        tests:
+          - not_null
+      - name: is_current
+        description: True on exactly one version per customer.
+        tests:
+          - not_null
+      - name: is_unknown_member
+        description: True only on the sentinel row facts fall back to.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [customer_id, valid_from]
+
+  - name: dim_product
+    description: >
+      Product dimension, SCD Type 2 on catalogue attributes and price. One row
+      per product per period in which its attributes, list price, and unit cost
+      all held steady, plus an unknown member. Facts value COGS at the unit_cost
+      of the version valid on the order date.
+    columns:
+      - name: product_key
+        description: Surrogate key, hashed from product_id and valid_from. '-1' is the unknown member.
+        tests:
+          - not_null
+          - unique
+      - name: product_id
+        description: Natural key of the product. Repeats across versions.
+        tests:
+          - not_null
+      - name: version_number
+        description: 1-based position of this version in the product's timeline.
+        tests:
+          - not_null
+      - name: product_name
+        description: Display name as at this version.
+        tests:
+          - not_null
+      - name: category
+        description: Top-level category as at this version.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values:
+                  - Electronics
+                  - Apparel
+                  - Furniture
+                  - Accessories
+                  - Office Supplies
+                  - Unknown
+      - name: subcategory
+        description: Category subdivision as at this version.
+        tests:
+          - not_null
+      - name: brand
+        description: Brand as at this version.
+        tests:
+          - not_null
+      - name: launch_date
+        description: Date the product became available.
+        tests:
+          - not_null
+      - name: is_active
+        description: Whether the product was still sold as at this version.
+        tests:
+          - not_null
+      - name: list_price_usd
+        description: List price in USD in force during this version.
+        tests:
+          - not_null
+      - name: unit_cost_usd
+        description: Unit cost in USD in force during this version.
+        tests:
+          - not_null
+      - name: list_margin_usd
+        description: List price less unit cost. Catalogue margin, before any discount.
+        tests:
+          - not_null
+      - name: list_margin_pct
+        description: >
+          list_margin_usd as a fraction of list price. Null on the unknown
+          member, whose list price is zero.
+        tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: price_change_reason
+        description: Why the price moved into this version.
+        tests:
+          - not_null
+      - name: valid_from
+        description: First date this version applies, inclusive.
+        tests:
+          - not_null
+      - name: valid_to
+        description: First date this version no longer applies; 9999-12-31 when open-ended.
+        tests:
+          - not_null
+      - name: is_current
+        description: True on exactly one version per product.
+        tests:
+          - not_null
+      - name: is_unknown_member
+        description: True only on the sentinel row facts fall back to.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [product_id, valid_from]
+
+  - name: dim_region
+    description: >
+      Sales geography at territory grain, Type 1, plus an unknown member.
+      Territory movement is customer history and lives on dim_customer, so this
+      table is not versioned.
+    columns:
+      - name: region_key
+        description: Surrogate key, hashed from territory_id. '-1' is the unknown member.
+        tests:
+          - not_null
+          - unique
+      - name: territory_id
+        description: Natural key of the sales territory.
+        tests:
+          - not_null
+          - unique
+      - name: sales_territory
+        description: Territory name, the finest level of the geography.
+        tests:
+          - not_null
+      - name: country_code
+        description: ISO-style country code.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['US', 'CA', 'MX', 'UK', 'DE', '??']
+      - name: country_name
+        description: Country name.
+        tests:
+          - not_null
+      - name: region
+        description: Continental grouping the country rolls up to.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['North America', 'Latin America', 'EMEA', 'Unknown']
+      - name: currency_code
+        description: Currency orders in this territory are priced in.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['USD', 'CAD', 'MXN', 'GBP', 'EUR']
+      - name: is_unknown_member
+        description: True only on the sentinel row facts fall back to.
+        tests:
+          - not_null
+
+  - name: dim_date
+    description: >
+      One row per day across the warehouse window, plus an unknown member.
+      Calendar attributes come from dbt_date; the fiscal calendar, weekend and
+      holiday flags, and the prior-year key are layered on. Mark this as the date
+      table in Power BI.
+    columns:
+      - name: date_key
+        description: >
+          Integer yyyymmdd. Date dimensions are the standard exception to the
+          hashed-surrogate-key convention. -1 is the unknown member.
+        tests:
+          - not_null
+          - unique
+      - name: date_day
+        description: The calendar date. Null only on the unknown member.
+      - name: prior_year_date_key
+        description: date_key of the same date one year earlier, for YoY joins.
+        tests:
+          - not_null
+      - name: prior_year_date_day
+        description: The same date one year earlier.
+      - name: day_of_week
+        description: ISO day of week, Monday = 1 through Sunday = 7.
+      - name: day_of_week_name
+        description: Full weekday name.
+        tests:
+          - not_null
+      - name: is_weekend
+        description: True on Saturday and Sunday.
+        tests:
+          - not_null
+      - name: is_holiday
+        description: >
+          True on US federal holidays. Observed-date shifting is not modelled —
+          the flag marks the holiday itself.
+        tests:
+          - not_null
+      - name: holiday_name
+        description: Name of the holiday, null on ordinary days.
+      - name: month_of_year
+        description: Calendar month number.
+      - name: month_start_date
+        description: First day of the calendar month. The KPI layer's monthly grain.
+      - name: quarter_of_year
+        description: Calendar quarter number.
+      - name: year_number
+        description: Calendar year.
+      - name: fiscal_year_number
+        description: >
+          Fiscal year, labelled by the calendar year it starts in. FY2024 runs
+          2024-02-01 through 2025-01-31.
+      - name: fiscal_quarter_of_year
+        description: Quarter within the fiscal year, 1 through 4.
+      - name: fiscal_month_of_year
+        description: Month within the fiscal year, 1 through 12.

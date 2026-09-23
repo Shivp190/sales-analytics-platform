@@ -16,8 +16,14 @@ PG_SERVICE ?= postgres
 PG_CONTAINER ?= sales_analytics_pg
 
 .PHONY: help install check-env up down psql db-check db-reset generate \
-        generate-small generate-late ingest ingest-csv ingest-fx dbt-deps dbt-build \
-        dbt-test freshness test lint format docs all clean
+        generate-small generate-late ingest ingest-csv ingest-fx replay replay-dates \
+        dbt-deps dbt-build dbt-test freshness test lint format docs all clean
+
+# Replay cadence, in months. 1 walks every month-end of the warehouse window
+# (~44 steps); raise it for a coarser, faster history in CI.
+REPLAY_STEP_MONTHS ?= 1
+REPLAY_START ?= 2023-01-01
+REPLAY_END ?= 2026-08-31
 
 help:  ## Show available targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -76,6 +82,54 @@ ingest-csv: check-env ## Load only the CSVs into the raw schema
 ingest-fx: check-env ## Fetch and load only the FX rates
 	$(UV) run ingest fx
 
+# Month-end dates for the replay, always ending on REPLAY_END itself so the
+# final step leaves raw.customers at the same state a plain load would.
+define REPLAY_DATES_PY
+import sys
+from datetime import date, timedelta
+
+start, end, step = sys.argv[1], sys.argv[2], int(sys.argv[3])
+start, end = date.fromisoformat(start), date.fromisoformat(end)
+dates, y, m = [], start.year, start.month
+while True:
+    nm_y, nm_m = (y + 1, 1) if m == 12 else (y, m + 1)
+    month_end = date(nm_y, nm_m, 1) - timedelta(days=1)
+    if month_end >= end:
+        break
+    if month_end >= start:
+        dates.append(month_end)
+    for _ in range(step):
+        y, m = (y + 1, 1) if m == 12 else (y, m + 1)
+dates.append(end)
+print("\n".join(d.isoformat() for d in dates))
+endef
+export REPLAY_DATES_PY
+
+replay-dates:  ## Print the as-of dates `make replay` would walk
+	@$(UV) run python -c "$$REPLAY_DATES_PY" $(REPLAY_START) $(REPLAY_END) $(REPLAY_STEP_MONTHS)
+
+replay: check-env  ## Replay the loader timeline to build real SCD2 snapshot history
+	@# The snapshots read the staging views, which need not exist yet on a fresh
+	@# database. They are views over raw, so each as-of load shows through without
+	@# rebuilding them per step.
+	@echo "building staging views"
+	@$(DBT) run --quiet --select staging
+	@echo "resetting snapshot history"
+	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
+		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" \
+		-c "drop table if exists snapshots.snap_customers, snapshots.snap_products;"
+	@dates=$$($(UV) run python -c "$$REPLAY_DATES_PY" \
+		$(REPLAY_START) $(REPLAY_END) $(REPLAY_STEP_MONTHS)); \
+	total=$$(echo "$$dates" | wc -l | tr -d ' '); step=0; \
+	for d in $$dates; do \
+		step=$$((step + 1)); \
+		printf "  [%2d/%2d] %s\n" "$$step" "$$total" "$$d"; \
+		$(UV) run ingest csv --only customers --as-of "$$d" > /dev/null || exit 1; \
+		$(DBT) snapshot --quiet --vars "{snapshot_as_of: $$d}" || exit 1; \
+	done
+	@echo "restoring current customer state"
+	@$(UV) run ingest csv --only customers > /dev/null
+
 dbt-deps: ## Install dbt packages
 	$(DBT) deps
 
@@ -94,10 +148,14 @@ docs: check-env ## Generate and serve dbt docs
 lint:  ## Run ruff and sqlfluff
 	$(UV) run ruff check .
 	$(UV) run ruff format --check .
-	@if compgen -G "warehouse/models/**/*.sql" > /dev/null; then \
-		$(UV) run sqlfluff lint warehouse/models; \
+	@# Lint the whole warehouse, matching the pre-commit hook's ^warehouse/.*\.sql$$
+	@# exactly. Scoping this to models/ let snapshot and singular-test SQL through
+	@# `make lint` only to fail at commit time. target/ and dbt_packages/ are
+	@# excluded by .sqlfluffignore.
+	@if compgen -G "warehouse/**/*.sql" > /dev/null; then \
+		$(UV) run sqlfluff lint warehouse; \
 	else \
-		echo "sqlfluff: no models yet, skipping"; \
+		echo "sqlfluff: no SQL yet, skipping"; \
 	fi
 
 format:  ## Auto-fix formatting
@@ -113,6 +171,7 @@ all:  ## Full pipeline from an empty database
 	$(MAKE) generate
 	$(MAKE) ingest
 	$(MAKE) dbt-deps
+	$(MAKE) replay
 	$(MAKE) dbt-build
 	$(MAKE) docs
 

@@ -1,0 +1,152 @@
+version: 2
+
+models:
+  - name: int_customer_versions
+    description: >
+      The customer SCD2 timeline on business dates: snapshot versions with the
+      first one anchored to signup_date and every range closed against the next.
+      Coverage is gapless from signup to the far-future sentinel.
+    columns:
+      - name: customer_id
+        description: Natural key of the customer.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_customers')
+                field: customer_id
+      - name: version_number
+        description: 1-based position of this version in the customer's timeline.
+        tests:
+          - not_null
+      - name: valid_from
+        description: First date this version applies, inclusive. Version one starts at signup.
+        tests:
+          - not_null
+      - name: valid_to
+        description: First date this version no longer applies; the sentinel when open-ended.
+        tests:
+          - not_null
+      - name: is_current
+        description: True on the one open-ended version per customer.
+        tests:
+          - not_null
+      - name: segment
+        description: Segment held during this version.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Consumer', 'SMB', 'Enterprise']
+      - name: territory_id
+        description: Territory held during this version.
+        tests:
+          - not_null
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [customer_id, valid_from]
+      - dbt_utils.expression_is_true:
+          name: int_customer_versions_range_is_forward
+          arguments:
+            expression: valid_to > valid_from
+
+  - name: int_customer_first_order
+    description: >
+      First order date and cohort month per customer, from stg_orders. Customers
+      who have never ordered are absent rather than carrying a null row.
+    columns:
+      - name: customer_id
+        description: Natural key of the customer.
+        tests:
+          - not_null
+          - unique
+      - name: first_order_date
+        description: Earliest order date, cancelled orders included.
+        tests:
+          - not_null
+      - name: cohort_month
+        description: Month of the first order, as the first of that month.
+        tests:
+          - not_null
+      - name: lifetime_order_count
+        description: Distinct orders ever placed.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 1
+
+  - name: int_product_versions
+    description: >
+      The product SCD2 timeline: catalogue versions and price periods merged by
+      splitting on the boundaries of both. One row per period in which every
+      tracked attribute, the list price, and the unit cost all held steady.
+    columns:
+      - name: product_id
+        description: Natural key of the product.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_products')
+                field: product_id
+      - name: version_number
+        description: 1-based position of this version in the product's timeline.
+        tests:
+          - not_null
+      - name: valid_from
+        description: First date this version applies, inclusive.
+        tests:
+          - not_null
+      - name: valid_to
+        description: First date this version no longer applies; the sentinel when open-ended.
+        tests:
+          - not_null
+      - name: is_current
+        description: True on the one open-ended version per product.
+        tests:
+          - not_null
+      - name: list_price_usd
+        description: List price in force during this version.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+      - name: unit_cost_usd
+        description: Unit cost in force during this version; COGS is valued at this.
+        tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                strictly: true
+    tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [product_id, valid_from]
+      - dbt_utils.expression_is_true:
+          name: int_product_versions_range_is_forward
+          arguments:
+            expression: valid_to > valid_from
+      - dbt_utils.expression_is_true:
+          name: int_product_versions_cost_below_price
+          arguments:
+            expression: unit_cost_usd < list_price_usd
+
+  - name: int_us_holidays
+    description: >
+      US federal holidays across the warehouse window, computed from the fixed
+      and nth-weekday rules rather than seeded. Feeds dim_date.is_holiday.
+    columns:
+      - name: date_day
+        description: The holiday date.
+        tests:
+          - not_null
+          - unique
+      - name: holiday_name
+        description: Name of the federal holiday.
+        tests:
+          - not_null

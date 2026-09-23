@@ -9,7 +9,8 @@
 | Source | — | synthetic generator + Frankfurter FX API | 2 |
 | Raw | `raw` | Python loaders (text-typed, as-is, with load metadata) | 3 |
 | Staging | `staging` | dbt views: cast, trim, dedupe, rename, reject bad rows | 4 |
-| Intermediate | `intermediate` | dbt: reusable business logic | 5–6 |
+| Snapshots | `snapshots` | dbt snapshots: SCD2 history of the raw feeds, built by replay | 5 |
+| Intermediate | `intermediate` | dbt views: reusable business logic, incl. SCD2 reconstruction | 5–6 |
 | Marts | `marts` | dbt: `dim_*` (SCD2 snapshots) and `fact_*` (incremental) | 5–6 |
 | KPI | `kpi` | dbt: monthly KPI models + executive summary | 7 |
 | Audit | `audit` | load log and data-quality results | 3, 8 |
@@ -113,6 +114,57 @@ no `ignore nulls` window frame, so the carry-forward uses a running count of
 non-null rates as a group id and takes the first value in each group. The spine
 starts 45 days before the warehouse window so the fill has something to seed
 from — 2023-01-01 is a holiday with no rate of its own.
+
+## Dimensional layer (Phase 5)
+
+Four dimensions in `marts`, two of them Type 2, fed by two dbt snapshots and
+four intermediate views. The detail is in
+[ADR-0001](adr/0001-scd2-via-replayed-snapshots.md); the shape is this:
+
+**History comes from replaying the loader, not from watching it.** `raw.customers`
+holds one point in time and each load replaces the last, so `make replay` walks
+the window month by month — reloading customers as of each date and snapshotting
+— and `snap_customers` accumulates one version per genuine change. Without it
+every customer would have exactly one version and the SCD2 tests would pass while
+proving nothing. `make all` runs it.
+
+**Snapshot versions carry business dates.** dbt's check strategy stamps
+`dbt_valid_from` from the clock unless `updated_at` is configured, and a replay
+loop finishes in minutes — every version would be dated the same afternoon. Both
+snapshots set `updated_at` from a `snapshot_as_of` var, which dbt renders straight
+into the snapshot query, so a version is dated to when the change happened. The
+var is unset outside a replay, where it falls back to the run date.
+
+**Customer version one starts at signup.** The loader materialises every customer
+at every as-of date, including ones who sign up in 2026, so each customer's first
+snapshot row carries the date replay began rather than anything about the
+customer. `int_customer_versions` anchors it to `signup_date` and closes each
+range against the next, which makes coverage gapless from signup to the
+far-future sentinel — every order resolves to exactly one version, and the
+dimension is still correct on a build that never replayed.
+
+**Product history is two timelines merged.** Catalogue attributes change when
+someone edits the catalogue, and `snap_products` records that. Price and cost
+change on their own schedule and `product_price_history` already carries them as
+dated periods — business-dated at source, so they need no snapshot.
+`int_product_versions` splits on the boundaries of both and re-joins each slice,
+which is correct however the two interleave. Today it collapses to the price
+periods; the day a category is renamed, margin history splits correctly instead
+of restating every prior month.
+
+**Every dimension carries an unknown member.** Surrogate keys are
+`dbt_utils.generate_surrogate_key` hashes, so the sentinel is the literal `'-1'`
+in the same column; `dim_date` uses an integer `-1` alongside its `yyyymmdd`
+`date_key`, the standard exception for date dimensions. A fact whose reference
+does not resolve joins to the sentinel and shows as "Unknown" in a report rather
+than dropping out of a total.
+
+**What the tests actually prove.** The dbt singular tests assert the structural
+invariants — no overlapping versions, exactly one current row, gapless ranges,
+a complete date spine. `tests/test_dimensions.py` asserts what dbt cannot see:
+that version *counts* reconcile to the generator's change log once it is read the
+way replay observes it (grouped by month, changes before the first step folded
+into version one), and that every order resolves to exactly one customer version.
 
 ## Principles
 

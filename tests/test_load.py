@@ -21,6 +21,7 @@ from ingestion.load.loaders import (
     load_csv_file,
     materialise_customers_as_of,
     new_batch_id,
+    resolve_only,
 )
 from ingestion.load.postgres import (
     METADATA_COLUMNS,
@@ -210,6 +211,44 @@ def test_current_state_applies_every_change(small_source_dir) -> None:
     )
     for row in latest.itertuples(index=False):
         assert by_id[row.customer_id][header.index(row.field_name)] == row.new_value
+
+
+# --- table filter -----------------------------------------------------------
+
+
+def test_only_loads_the_named_table(raw_db, small_source_dir) -> None:
+    result = ingest_csvs(raw_db, source_dir=small_source_dir, only=["customers"])
+    assert {t.table for t in result.tables} == {"customers"}
+    counts = raw_counts(raw_db)
+    assert counts["customers"] > 0
+    # Nothing else was even created, let alone loaded.
+    assert not (EXPECTED_RAW_TABLES - {"customers"}) & set(counts)
+
+
+def test_only_leaves_other_tables_untouched(raw_db, small_source_dir) -> None:
+    ingest_csvs(raw_db, source_dir=small_source_dir)
+    before = raw_counts(raw_db)
+    ingest_csvs(raw_db, source_dir=small_source_dir, only=["customers"], as_of=date(2023, 6, 30))
+    after = raw_counts(raw_db)
+    for table in EXPECTED_RAW_TABLES - {"customers"}:
+        assert after[table] == before[table]
+    # The as-of reload replaced the customer state rather than appending to it.
+    assert after["customers"] == before["customers"]
+
+
+def test_only_accepts_several_tables(raw_db, small_source_dir) -> None:
+    result = ingest_csvs(raw_db, source_dir=small_source_dir, only=["regions", "products"])
+    assert {t.table for t in result.tables} == {"regions", "products"}
+
+
+def test_unknown_table_in_only_is_rejected() -> None:
+    with pytest.raises(ValueError, match="nonesuch"):
+        resolve_only(["customers", "nonesuch"])
+
+
+def test_empty_only_means_load_everything() -> None:
+    assert resolve_only(None) is None
+    assert resolve_only([]) is None
 
 
 def test_as_of_load_replaces_the_previous_point_in_time(raw_db, small_source_dir) -> None:

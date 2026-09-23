@@ -22,6 +22,12 @@ vars:
   warehouse_end_date: "2026-08-31"
   # A record arriving more than this long after the order date is late.
   late_arrival_threshold_days: 30
+  # Open-ended SCD2 ranges and dim_date's unknown member use this sentinel
+  # rather than null, so range joins never need an `is null` branch.
+  scd_far_future_date: "9999-12-31"
+  # Surrogate-key value for the unknown member every dimension carries, for
+  # facts whose reference does not resolve (late-arriving dimension rows).
+  unknown_member_key: "-1"
 
 models:
   sales_analytics:
@@ -32,3 +38,15 @@ models:
         # Shared typing/dedupe logic, inlined into the models that split clean
         # rows from rejected ones. Ephemeral so it creates no extra objects.
         +materialized: ephemeral
+    intermediate:
+      # Views, not ephemeral: these carry the SCD2 reconstruction logic and are
+      # the first place to look when a dimension version looks wrong.
+      +materialized: view
+      +schema: intermediate
+    marts:
+      +materialized: table
+      +schema: marts
+
+snapshots:
+  sales_analytics:
+    +target_schema: snapshots

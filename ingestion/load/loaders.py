@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import csv
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -223,10 +223,32 @@ def load_fx_rates(
     )
 
 
-def discover_csv_files(source_dir: Path, *, include_delta: bool) -> list[tuple[str, Path]]:
-    """(table, path) pairs present on disk, in load order."""
+def resolve_only(only: Iterable[str] | None) -> set[str] | None:
+    """Validate a table filter, or None for "load everything"."""
+    if only is None:
+        return None
+    requested = {name.strip().lower() for name in only if name.strip()}
+    if not requested:
+        return None
+    unknown = sorted(requested - set(CSV_TABLE_FILES))
+    if unknown:
+        known = ", ".join(CSV_TABLE_FILES)
+        raise ValueError(f"unknown table(s) {unknown}; choose from: {known}")
+    return requested
+
+
+def discover_csv_files(
+    source_dir: Path, *, include_delta: bool, only: set[str] | None = None
+) -> list[tuple[str, Path]]:
+    """(table, path) pairs present on disk, in load order.
+
+    ``only`` restricts the load to named tables. The replay loop uses it to
+    reload just ``customers`` per as-of step instead of the whole dataset.
+    """
     found: list[tuple[str, Path]] = []
     for table, filename in CSV_TABLE_FILES.items():
+        if only is not None and table not in only:
+            continue
         path = source_dir / filename
         if path.exists():
             found.append((table, path))
@@ -234,6 +256,8 @@ def discover_csv_files(source_dir: Path, *, include_delta: bool) -> list[tuple[s
             logger.warning("skipping %s: %s not found", table, path)
     if include_delta:
         for table, filename in DELTA_TABLE_FILES.items():
+            if only is not None and table not in only:
+                continue
             path = source_dir / filename
             if path.exists():
                 found.append((table, path))
@@ -247,14 +271,16 @@ def ingest_csvs(
     source_dir: Path | None = None,
     as_of: date | None = None,
     include_delta: bool = False,
+    only: Iterable[str] | None = None,
 ) -> BatchResult:
-    """Load every generated CSV into ``raw``."""
+    """Load the generated CSVs into ``raw``, or just the tables named in ``only``."""
     source = source_dir or settings.raw_data_dir
     batch = batch_id or new_batch_id()
+    selected = resolve_only(only)
     results: list[TableLoadResult] = []
 
     with LoadLog(settings.postgres) as load_log:
-        for table, path in discover_csv_files(source, include_delta=include_delta):
+        for table, path in discover_csv_files(source, include_delta=include_delta, only=selected):
             # raw.customers is built from the change log, not copied verbatim.
             if path.name == "customers.csv":
                 continue
@@ -273,7 +299,8 @@ def ingest_csvs(
                 result.rows_replaced,
             )
 
-        if (source / "customers.csv").exists():
+        load_customers = selected is None or CUSTOMERS_TABLE in selected
+        if load_customers and (source / "customers.csv").exists():
             with (
                 psycopg.connect(settings.postgres.dsn) as conn,
                 load_log.record(batch, CUSTOMERS_TABLE, "customers.csv") as record,

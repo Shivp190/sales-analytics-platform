@@ -4,7 +4,7 @@ End-to-end analytics engineering project: deterministic synthetic sales data plu
 ingested with Python into PostgreSQL, modelled into a dimensional warehouse with dbt, tested for
 data quality, and surfaced in a Power BI executive dashboard.
 
-> Status: **Phase 4 — dbt staging**. See [PLAN.md](PLAN.md) for the full build plan.
+> Status: **Phase 5 — dimensions**. See [PLAN.md](PLAN.md) for the full build plan.
 
 ## Architecture
 
@@ -33,7 +33,7 @@ _(Mermaid diagram and star-schema ERD land in Phase 11.)_
 git clone <repo-url> && cd sales-analytics-platform
 cp .env.example .env          # adjust credentials
 make install                  # uv sync + pre-commit hooks
-make all                      # Postgres -> generate -> ingest -> dbt build -> docs
+make all                      # Postgres -> generate -> ingest -> replay -> dbt build -> docs
 ```
 
 ## Database
@@ -202,6 +202,77 @@ only, so `raw.fx_rates` covers 938 of 1,339 days. `stg_fx_rates` carries each
 currency's last rate forward onto every calendar day and adds USD at par —
 without it, roughly two days in seven of revenue would lose its exchange rate.
 
+## Warehouse — dimensions
+
+`make dbt-build` builds four dimensions in `marts` on top of two dbt snapshots
+and four intermediate views, and runs 254 tests in total.
+
+| Dimension | Grain | Type |
+|---|---|---|
+| `dim_customer` | customer × version | SCD 2 — segment, territory, contact details |
+| `dim_product` | product × version | SCD 2 — catalogue attributes and price/cost |
+| `dim_region` | sales territory | SCD 1 — territory → country → region → currency |
+| `dim_date` | calendar day | calendar + fiscal, weekend and US holiday flags, prior-year key |
+
+**Real history needs a replay.** `raw.customers` holds exactly one point in time
+— the loader materialises it from the change log and each load replaces the last
+— so snapshotting a single load would give every customer one version, and the
+SCD2 tests would pass while proving nothing. `make replay` walks the window month
+by month, reloading customers as of each date and snapshotting:
+
+```bash
+make replay         # ~44 steps; included in `make all`
+make replay-dates   # print the as-of dates it would walk
+```
+
+```
+  [ 1/44] 2023-01-31
+  ...
+  [44/44] 2026-08-31
+restoring current customer state
+```
+
+**Versions carry business dates, not the clock.** dbt's check strategy stamps
+`dbt_valid_from` with `snapshot_get_time()`, and a replay loop finishes in
+minutes — every version would be dated the same afternoon. Both snapshots set
+`updated_at` from a `snapshot_as_of` var instead, which dbt renders directly into
+the snapshot query, so a version is dated to when the change actually happened.
+
+```
+customer_id | segment    | territory_id | valid_from | valid_to   | is_current
+C004038     | Enterprise | T-US-W       | 2024-01-26 | 2026-01-31 | f
+C004038     | Enterprise | T-US-E       | 2026-01-31 | 2026-08-31 | f
+C004038     | Enterprise | T-US-W       | 2026-08-31 | 9999-12-31 | t
+```
+
+Version one starts at the customer's `signup_date`, not at the first replay step,
+so coverage is gapless from signup onward and every order resolves to exactly one
+version. Ranges are half-open and open-ended versions carry `9999-12-31`, so a
+fact join needs no `is null` branch. Every dimension carries an unknown member
+keyed `'-1'` (`-1` for `dim_date`), so an unresolved reference reports as
+"Unknown" rather than dropping out of a total.
+
+**Product history is two timelines merged.** `product_price_history` is already
+dated, so it needs no snapshot; `snap_products` tracks catalogue attributes only.
+`int_product_versions` splits on the boundaries of both and re-joins each slice,
+which stays correct however they interleave.
+
+**What the tests prove.** dbt singular tests assert no overlapping versions,
+exactly one current row, gapless ranges, and a complete date spine.
+`tests/test_dimensions.py` reconciles version *counts* against the generator's
+change log, read the way replay observes it — grouped by month, with changes
+predating the first step folded into version one — and asserts every order
+resolves to exactly one customer version.
+
+```
+8,372 customer versions across 8,000 customers (401 changes -> 372 observed)
+1,197 product versions across 400 products   (one per price period)
+1,339 days in dim_date, 39 US federal holidays
+```
+
+Design rationale, alternatives, and the month-end granularity trade-off are in
+[ADR-0001](docs/adr/0001-scd2-via-replayed-snapshots.md).
+
 ## Repo layout
 
 ```
@@ -228,6 +299,8 @@ data/raw/      generated CSVs (gitignored)
 | `make generate-late` | Generate with a withheld late-arriving batch |
 | `make ingest` | Load CSVs + FX rates into `raw` |
 | `make ingest-csv` / `make ingest-fx` | Load one source only |
+| `make replay` | Replay the loader timeline to build SCD2 snapshot history |
+| `make replay-dates` | Print the as-of dates `make replay` would walk |
 | `make dbt-deps` | Install dbt packages |
 | `make dbt-build` | `dbt build` (models + tests + snapshots) |
 | `make freshness` | Source freshness on `_loaded_at` |
@@ -240,7 +313,8 @@ data/raw/      generated CSVs (gitignored)
 - [Architecture](docs/architecture.md)
 - [KPI definitions](docs/kpi_definitions.md)
 - [Data dictionary](docs/data_dictionary.md)
-- [Architecture decision records](docs/adr/)
+- Architecture decision records:
+  - [ADR-0001 — SCD2 history from a replayed loader timeline](docs/adr/0001-scd2-via-replayed-snapshots.md)
 
 ## Testing strategy
 
@@ -256,6 +330,12 @@ Postgres is unreachable, so `make test` works on a clean checkout:
 uv run pytest                      # everything; integration tests skip if the DB is down
 uv run pytest -m "not integration" # unit tests only
 ```
+
+The dimension tests assume the warehouse was built with `make all`, which runs
+`make replay`. Building with `make dbt-build` alone leaves `snap_customers` with
+one version per customer, and the three replay-dependent tests **fail rather than
+skip** — deliberately, because that warehouse really is missing its history
+rather than merely missing a precondition. Run `make replay` and they pass.
 
 ## License
 

@@ -1,0 +1,68 @@
+version: 2
+
+snapshots:
+  - name: snap_customers
+    description: >
+      SCD Type 2 history of customer state, accumulated by replaying the loader
+      timeline (`make replay`) rather than by observing one load. dbt_valid_from
+      carries the business as-of date of the replay step that first saw the
+      version, not the wall clock — see the model header for how.
+    columns:
+      - name: dbt_scd_id
+        description: Surrogate key of the version, hashed from customer_id and the as-of date.
+        tests:
+          - not_null
+          - unique
+      - name: customer_id
+        description: Natural key of the customer.
+        tests:
+          - not_null
+      - name: dbt_valid_from
+        description: Business date from which this version held.
+        tests:
+          - not_null
+      - name: dbt_valid_to
+        description: Business date the version was superseded; null on the current row.
+      - name: segment
+        description: Consumer, SMB, or Enterprise, as at dbt_valid_from.
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['Consumer', 'SMB', 'Enterprise']
+      - name: territory_id
+        description: Sales territory as at dbt_valid_from.
+        tests:
+          - not_null
+      - name: signup_date
+        description: Date the customer signed up. Never changes; anchors version one.
+        tests:
+          - not_null
+
+  - name: snap_products
+    description: >
+      SCD Type 2 history of catalogue attributes. Price and cost are absent by
+      design — product_price_history is already business-dated and is merged in
+      by int_product_versions.
+    columns:
+      - name: dbt_scd_id
+        description: Surrogate key of the version.
+        tests:
+          - not_null
+          - unique
+      - name: product_id
+        description: Natural key of the product.
+        tests:
+          - not_null
+      - name: dbt_valid_from
+        description: Business date from which this version held.
+        tests:
+          - not_null
+      - name: category
+        description: Top-level category as at dbt_valid_from.
+        tests:
+          - not_null
+      - name: is_active
+        description: Whether the product was still sold as at dbt_valid_from.
+        tests:
+          - not_null

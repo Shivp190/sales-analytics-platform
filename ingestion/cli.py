@@ -164,6 +164,14 @@ def load_csv(
     include_delta: bool = typer.Option(
         False, "--include-delta", help="Also load orders_late.csv / order_lines_late.csv."
     ),
+    only: list[str] | None = typer.Option(
+        None,
+        "--only",
+        help=(
+            "Load only these raw tables (repeatable). The replay loop uses "
+            "--only customers to reload one table per as-of step."
+        ),
+    ),
     batch_id: str | None = typer.Option(None, "--batch-id", help="Override the batch id."),
 ) -> None:
     """Load the generated CSVs into the raw schema."""
@@ -171,13 +179,17 @@ def load_csv(
 
     settings = Settings.from_env()
     _configure_logging(settings.log_level)
-    result = ingest_csvs(
-        settings,
-        batch_id=batch_id,
-        source_dir=source_dir,
-        as_of=_parse_date(as_of),
-        include_delta=include_delta,
-    )
+    try:
+        result = ingest_csvs(
+            settings,
+            batch_id=batch_id,
+            source_dir=source_dir,
+            as_of=_parse_date(as_of),
+            include_delta=include_delta,
+            only=only,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--only") from exc
     _report(result)
 
 
@@ -216,6 +228,14 @@ def load_all(
     include_delta: bool = typer.Option(
         False, "--include-delta", help="Also load orders_late.csv / order_lines_late.csv."
     ),
+    only: list[str] | None = typer.Option(
+        None,
+        "--only",
+        help=(
+            "Load only these raw tables (repeatable). The replay loop uses "
+            "--only customers to reload one table per as-of step."
+        ),
+    ),
     start: str = typer.Option(DEFAULT_FX_START.isoformat(), "--fx-start"),
     end: str = typer.Option(DEFAULT_FX_END.isoformat(), "--fx-end"),
 ) -> None:
@@ -226,12 +246,16 @@ def load_all(
     _configure_logging(settings.log_level)
     batch = new_batch_id()
 
-    csv_result = ingest_csvs(
-        settings,
-        batch_id=batch,
-        source_dir=source_dir,
-        as_of=_parse_date(as_of),
-        include_delta=include_delta,
-    )
+    try:
+        csv_result = ingest_csvs(
+            settings,
+            batch_id=batch,
+            source_dir=source_dir,
+            as_of=_parse_date(as_of),
+            include_delta=include_delta,
+            only=only,
+        )
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc), param_hint="--only") from exc
     fx_result = ingest_fx(settings, batch_id=batch, start=_parse_date(start), end=_parse_date(end))
     _report(BatchResult(batch_id=batch, tables=[*csv_result.tables, *fx_result.tables]))

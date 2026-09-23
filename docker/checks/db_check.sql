@@ -7,7 +7,7 @@ select
     nspname as schema_name,
     pg_catalog.obj_description(oid, 'pg_namespace') as description
 from pg_namespace
-where nspname in ('raw', 'staging', 'intermediate', 'marts', 'kpi', 'audit')
+where nspname in ('raw', 'staging', 'snapshots', 'intermediate', 'marts', 'kpi', 'audit')
 order by nspname;
 
 \echo === bi_reader role ===
@@ -26,7 +26,7 @@ select
     has_schema_privilege(:'bi_user', nspname, 'usage') as can_use,
     has_schema_privilege(:'bi_user', nspname, 'create') as can_create
 from pg_namespace
-where nspname in ('raw', 'staging', 'intermediate', 'marts', 'kpi', 'audit')
+where nspname in ('raw', 'staging', 'snapshots', 'intermediate', 'marts', 'kpi', 'audit')
 order by nspname;
 
 \echo === bi_reader default privileges ===
