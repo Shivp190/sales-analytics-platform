@@ -161,7 +161,7 @@ GitHub, and the report has not been opened in Power BI Desktop.
 - [ ] Validate report totals against `kpi_executive_summary` (`setup_guide.md` step 6)
 - [ ] Save from Desktop and commit the result
 - [ ] Add screenshots to `bi/powerbi/screenshots/` and embed them in the README
-- [ ] Follow the README from a fresh clone and confirm `make all` succeeds (Phase 11)
+- [x] Follow the README from a fresh clone and confirm `make all` succeeds (Phase 11)
 
 ---
 
