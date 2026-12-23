@@ -19,11 +19,12 @@ FX API, ingested with Python into PostgreSQL, modelled into a dimensional
 warehouse with dbt, tested at every layer, and surfaced through a documented
 Power BI semantic layer.
 
-> Status: **Phase 11 — documentation and polish**. See [PLAN.md](PLAN.md) for
-> the full build plan.
+> Status: **the pipeline is complete; the Power BI report is scaffolded and has not
+> yet been opened in Desktop**. What is left is under "Remaining for v1" in
+> [PLAN.md](PLAN.md).
 
 ```
-178k fact rows · 44 months · 5 currencies · 427 dbt tests · 201 pytest tests
+178k fact rows · 44 months · 5 currencies · 428 dbt tests · 221 pytest tests
 ```
 
 ## Architecture
@@ -548,7 +549,7 @@ this dataset, 239 of them. Watching only the return's own timestamp would miss
 them forever, so `fact_returns` watches the later of the return and its sale.
 Rationale in [ADR-0002](docs/adr/0002-incremental-facts-on-load-timestamp.md).
 
-**Return rate** lands at 8.10% of units overall, ranging 6.2% (Office Supplies)
+**Return rate** lands at 8.11% of units overall, ranging 6.2% (Office Supplies)
 to 11.7% (Apparel) — inside the 6–12% band the generator documents.
 
 ## Warehouse — KPIs
@@ -721,11 +722,16 @@ than failing.
 
 ## Power BI
 
-`bi/powerbi/` holds everything around the report — the visuals themselves are
-built by hand in Desktop.
+`bi/powerbi/` holds the report as a Power BI project: text files that diff and
+review like code. Open `SalesAnalytics.pbip` in Power BI Desktop, refresh as
+`bi_reader`, and validate before trusting it, as the setup guide describes.
 
 | File | What it is |
 |---|---|
+| `SalesAnalytics.pbip` | The project to open in Desktop |
+| `SalesAnalytics.SemanticModel/` | Tables, relationships and measures, as TMDL |
+| `SalesAnalytics.Report/` | The four pages, one JSON file per visual |
+| `generate_pbip.py` | Scaffolds the project from the files below |
 | `measures.dax` | Every KPI as DAX, with YTD, prior-year and YoY |
 | `theme.json` | Palette and visual defaults |
 | `dashboard_spec.md` | Four pages, wireframed, with the fields for each visual |
@@ -740,9 +746,10 @@ built by hand in Desktop.
      Validate against kpi_executive_summary first - setup_guide.md step 6. -->
 
 _Not yet captured._ The four pages are specified in
-[`dashboard_spec.md`](bi/powerbi/dashboard_spec.md); the report itself is built
-by hand in Power BI Desktop, which is the one part of this pipeline that is not
-automatable.
+[`dashboard_spec.md`](bi/powerbi/dashboard_spec.md) and laid out in the project.
+Rendering them needs Power BI Desktop, which runs only on Windows and cannot be
+automated here. The project files are checked against Microsoft's schemas and
+object model, which does not evaluate the DAX or draw a visual.
 
 **The DAX runs against the star, not the KPI tables.** Those are aggregated to
 month, which is the wrong grain for a report that drills to a product. So the
@@ -754,7 +761,7 @@ definitions, which must agree:
 Revenue, all months   $270,963,401.74
 Months                44  (2023-01 … 2026-08)
 Gross margin          18.1%
-Return rate (units)   8.10%
+Return rate (units)   8.11%
 Revenue YoY %         blank for 2023-01 … 2023-12
 Retention Rate        blank for 2023-01 only
 ```
@@ -787,8 +794,9 @@ docker/
   checks/           db_check, incremental capture/compare, dq_breakage
 warehouse/          dbt: models/{staging,intermediate,marts/core,marts/kpi},
                     snapshots/, tests/ (singular), macros/, seeds/ (KPI fixtures)
-tests/              pytest: generate, load, staging, dimensions, facts, kpis, dq
-bi/powerbi/         measures.dax, theme.json, dashboard_spec.md, setup_guide.md
+tests/              pytest: generate, load, staging, dimensions, facts, kpis, dq, Power BI project
+bi/powerbi/         SalesAnalytics.pbip (model + report), measures.dax, theme.json,
+                    dashboard_spec.md, setup_guide.md, generate_pbip.py
 docs/               architecture, kpi_definitions, data_dictionary, adr/
 data/raw/           generated CSVs (gitignored)
 ```

@@ -32,7 +32,7 @@
 Completed Sales =
 CALCULATE (
     SUM ( fact_sales[net_revenue_usd] ),
-    fact_sales[is_cancelled] = FALSE
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 
@@ -48,19 +48,19 @@ CALCULATE (
 Revenue =
 CALCULATE (
     SUM ( fact_sales[net_revenue_usd] ),
-    fact_sales[is_cancelled] = FALSE
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 Gross Revenue =
 CALCULATE (
     SUM ( fact_sales[gross_amount_usd] ),
-    fact_sales[is_cancelled] = FALSE
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 Discount Amount =
 CALCULATE (
     SUM ( fact_sales[discount_amount_usd] ),
-    fact_sales[is_cancelled] = FALSE
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 Discount Rate =
@@ -85,13 +85,13 @@ Net Revenue After Refunds =
 COGS =
 CALCULATE (
     SUM ( fact_sales[cogs_usd] ),
-    fact_sales[is_cancelled] = FALSE
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 Gross Margin =
 CALCULATE (
     SUM ( fact_sales[gross_margin_usd] ),
-    fact_sales[is_cancelled] = FALSE
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 // DIVIDE, not "/": an empty slice must yield blank rather than an error, and
@@ -107,7 +107,7 @@ DIVIDE ( [Gross Margin], [Revenue] )
 Units Sold =
 CALCULATE (
     SUM ( fact_sales[quantity] ),
-    fact_sales[is_cancelled] = FALSE
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 
@@ -126,7 +126,7 @@ CALCULATE (
 Orders =
 CALCULATE (
     DISTINCTCOUNT ( fact_sales[order_id] ),
-    fact_sales[is_cancelled] = FALSE
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 Average Order Value =
@@ -149,9 +149,14 @@ IF (
 // -----------------------------------------------------------------------------
 // 5. Customers
 //
-// DISTINCTCOUNT on dim_customer[customer_id], never on customer_key: the
-// dimension is SCD Type 2, so one customer has one row per version and counting
-// keys would count an upgraded customer twice.
+// Count customer_id, never customer_key: the dimension is SCD Type 2, so one
+// customer has one row per version and counting keys would count an upgraded
+// customer twice.
+//
+// The ids are read THROUGH the fact, with SUMMARIZE. Relationships filter from
+// dimension to fact and not back, so DISTINCTCOUNT ( dim_customer[customer_id] )
+// ignores the month entirely: it returns the whole customer base for every
+// month, and retention built on it reads 100%.
 //
 // Acquisition uses the first COMPLETED order. dim_customer[first_order_date]
 // counts every order including cancelled ones — right for a dimension, which
@@ -162,13 +167,16 @@ IF (
 
 Active Customers =
 CALCULATE (
-    DISTINCTCOUNT ( dim_customer[customer_id] ),
-    fact_sales[is_cancelled] = FALSE
+    COUNTROWS ( SUMMARIZE ( fact_sales, dim_customer[customer_id] ) ),
+    fact_sales[is_cancelled] = FALSE ()
 )
 
 // The first date on which each customer has a completed order, evaluated over
 // all time rather than within the current filter — otherwise every customer
-// would look new in whatever period is on screen.
+// would look new in whatever period is on screen. Every other dimension is
+// cleared too, keeping only the customer: someone who upgrades from Consumer to
+// SMB is not a new customer of the SMB segment. The warehouse counts 6,196
+// acquisitions; respecting the segment filter here would find 6,253.
 New Customers =
 VAR PeriodDates = VALUES ( dim_date[date_day] )
 VAR CustomersWithFirstOrderInPeriod =
@@ -178,14 +186,16 @@ VAR CustomersWithFirstOrderInPeriod =
                 fact_sales,
                 dim_customer[customer_id]
             ),
-            fact_sales[is_cancelled] = FALSE
+            fact_sales[is_cancelled] = FALSE ()
         ),
-        VAR ThisCustomer = dim_customer[customer_id]
         VAR FirstOrderDate =
             CALCULATE (
                 MIN ( fact_sales[order_date] ),
+                ALLEXCEPT ( dim_customer, dim_customer[customer_id] ),
                 ALL ( dim_date ),
-                fact_sales[is_cancelled] = FALSE
+                ALL ( dim_region ),
+                ALL ( dim_product ),
+                fact_sales[is_cancelled] = FALSE ()
             )
         RETURN
             FirstOrderDate IN PeriodDates
@@ -218,20 +228,50 @@ CALCULATE (
 Retained Customers =
 VAR PriorMonthCustomers =
     CALCULATETABLE (
-        VALUES ( dim_customer[customer_id] ),
+        SUMMARIZE ( fact_sales, dim_customer[customer_id] ),
         DATEADD ( dim_date[date_day], -1, MONTH ),
-        fact_sales[is_cancelled] = FALSE
+        fact_sales[is_cancelled] = FALSE ()
     )
 VAR CurrentMonthCustomers =
     CALCULATETABLE (
-        VALUES ( dim_customer[customer_id] ),
-        fact_sales[is_cancelled] = FALSE
+        SUMMARIZE ( fact_sales, dim_customer[customer_id] ),
+        fact_sales[is_cancelled] = FALSE ()
     )
 RETURN
     COUNTROWS ( INTERSECT ( CurrentMonthCustomers, PriorMonthCustomers ) )
 
 Retention Rate =
 DIVIDE ( [Retained Customers], [Prior Month Customers] )
+
+
+// Share of a cohort ordering N months after its first order, for the matrix on
+// the Customers page. 'Cohort Offset' is a disconnected table holding 0..12, so
+// the offset is read from the column header and turned into a target month here.
+//
+// Blank, not zero, once the target month passes the end of the data: a cohort
+// that has not reached month 6 yet has not lost anyone in month 6.
+//
+// cohort_month comes from the dimension and so counts cancelled first orders.
+// Month 0 therefore sits slightly below 100% for some cohorts.
+Cohort Retention % =
+VAR MonthOffset = SELECTEDVALUE ( 'Cohort Offset'[months_since_first_order] )
+VAR CohortMonth = SELECTEDVALUE ( dim_customer[cohort_month] )
+VAR TargetMonth = EDATE ( CohortMonth, MonthOffset )
+VAR LastMonth = CALCULATE ( MAX ( dim_date[month_start_date] ), ALL ( dim_date ) )
+VAR CohortSize =
+    CALCULATE ( [Active Customers], ALL ( dim_date ) )
+VAR StillOrdering =
+    CALCULATE (
+        [Active Customers],
+        ALL ( dim_date ),
+        dim_date[month_start_date] = TargetMonth
+    )
+RETURN
+    IF (
+        ISBLANK ( MonthOffset ) || ISBLANK ( CohortMonth ) || TargetMonth > LastMonth,
+        BLANK (),
+        DIVIDE ( StillOrdering + 0, CohortSize )
+    )
 
 
 // -----------------------------------------------------------------------------
@@ -246,11 +286,20 @@ DIVIDE ( [Retained Customers], [Prior Month Customers] )
 // has to ask for the inactive relationship explicitly.
 // -----------------------------------------------------------------------------
 
+// Returns of cancelled orders are excluded, as they are from every metric in the
+// contract. fact_returns carries the flag itself because a filter on fact_sales
+// does not reach it: the two facts share dimensions, not a relationship.
 Returned Units =
-SUM ( fact_returns[returned_quantity] )
+CALCULATE (
+    SUM ( fact_returns[returned_quantity] ),
+    fact_returns[is_cancelled] = FALSE ()
+)
 
 Refunds =
-SUM ( fact_returns[refund_usd] )
+CALCULATE (
+    SUM ( fact_returns[refund_usd] ),
+    fact_returns[is_cancelled] = FALSE ()
+)
 
 Return Rate (Units) =
 DIVIDE ( [Returned Units], [Units Sold] )
@@ -321,33 +370,60 @@ CALCULATE ( [Average Order Value], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
 Active Customers PY =
 CALCULATE ( [Active Customers], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
 
+Orders PY =
+CALCULATE ( [Orders], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+
+Gross Margin % PY =
+CALCULATE ( [Gross Margin %], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+
+// True only when every month in view has a prior year in the data. Without it,
+// a selection that starts in the first twelve months -- including no selection
+// at all -- compares 44 months of revenue with the 32 that have a counterpart
+// and reports the difference as growth.
+Has Full Prior Year =
+VAR FirstVisible = MIN ( dim_date[date_day] )
+VAR FirstAvailable = CALCULATE ( MIN ( dim_date[date_day] ), ALL ( dim_date ) )
+RETURN
+    FirstVisible >= EDATE ( FirstAvailable, 12 )
+
 // ISBLANK, not DIVIDE's default: growth against a prior year that does not
 // exist is unknown, whereas growth against a prior year of genuinely zero is
 // infinite. Conflating them puts -100% on the first twelve months of the chart.
 Revenue YoY % =
 VAR PriorYear = [Revenue PY]
 RETURN
-    IF ( ISBLANK ( PriorYear ), BLANK (), DIVIDE ( [Revenue] - PriorYear, PriorYear ) )
+    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Revenue] - PriorYear, PriorYear ) )
 
 Units Sold YoY % =
 VAR PriorYear = [Units Sold PY]
 RETURN
-    IF ( ISBLANK ( PriorYear ), BLANK (), DIVIDE ( [Units Sold] - PriorYear, PriorYear ) )
+    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Units Sold] - PriorYear, PriorYear ) )
 
 Gross Margin YoY % =
 VAR PriorYear = [Gross Margin PY]
 RETURN
-    IF ( ISBLANK ( PriorYear ), BLANK (), DIVIDE ( [Gross Margin] - PriorYear, PriorYear ) )
+    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Gross Margin] - PriorYear, PriorYear ) )
 
 Average Order Value YoY % =
 VAR PriorYear = [Average Order Value PY]
 RETURN
-    IF ( ISBLANK ( PriorYear ), BLANK (), DIVIDE ( [Average Order Value] - PriorYear, PriorYear ) )
+    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Average Order Value] - PriorYear, PriorYear ) )
 
 Active Customers YoY % =
 VAR PriorYear = [Active Customers PY]
 RETURN
-    IF ( ISBLANK ( PriorYear ), BLANK (), DIVIDE ( [Active Customers] - PriorYear, PriorYear ) )
+    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Active Customers] - PriorYear, PriorYear ) )
+
+Orders YoY % =
+VAR PriorYear = [Orders PY]
+RETURN
+    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Orders] - PriorYear, PriorYear ) )
+
+// Percentage points, not percent: margin moving from 19.2% to 18.8% is -0.4pp.
+Gross Margin % YoY pp =
+VAR PriorYear = [Gross Margin % PY]
+RETURN
+    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), ( [Gross Margin %] - PriorYear ) * 100 )
 
 
 // -----------------------------------------------------------------------------

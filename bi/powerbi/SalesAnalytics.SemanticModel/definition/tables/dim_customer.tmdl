@@ -1,0 +1,52 @@
+table dim_customer
+	lineageTag: a3acbe7e-741e-5bd4-bddc-391c4b850ed6
+
+	column customer_key
+		dataType: string
+		isHidden
+		lineageTag: 37ca9529-aa23-5e37-a401-c99625dfaced
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column customer_id
+		dataType: string
+		isHidden
+		lineageTag: 4d8ac6c9-9c68-512c-b1d6-f925364eec90
+		summarizeBy: none
+		sourceColumn: customer_id
+
+	column segment
+		dataType: string
+		lineageTag: 775ffc58-f554-5b37-b2ae-5184a8407431
+		summarizeBy: none
+		sourceColumn: segment
+
+	column acquisition_channel
+		dataType: string
+		lineageTag: 64e93351-c2d1-57ce-8925-d8e89098df28
+		summarizeBy: none
+		sourceColumn: acquisition_channel
+
+	column cohort_month
+		dataType: dateTime
+		formatString: mmm yyyy
+		lineageTag: 73a80d38-c82c-5add-9455-47d66f7ba908
+		summarizeBy: none
+		sourceColumn: cohort_month
+
+	column is_current
+		dataType: boolean
+		isHidden
+		lineageTag: b426f109-16b2-59c8-86ae-1d6c8f7433cc
+		summarizeBy: none
+		sourceColumn: is_current
+
+	partition dim_customer = m
+		mode: import
+		source =
+				let
+					Source = PostgreSQL.Database(PgServer, PgDatabase),
+					Data = Source{[Schema = "marts", Item = "dim_customer"]}[Data],
+					Columns = Table.SelectColumns(Data, {"customer_key", "customer_id", "segment", "acquisition_channel", "cohort_month", "is_current"})
+				in
+					Columns

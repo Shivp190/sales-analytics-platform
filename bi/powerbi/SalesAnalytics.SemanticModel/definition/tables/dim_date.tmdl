@@ -1,0 +1,92 @@
+table dim_date
+	lineageTag: 090c2c2c-dd81-53dd-b496-a277cec6a025
+	dataCategory: Time
+
+	column date_key
+		dataType: int64
+		isHidden
+		lineageTag: 0eca3cbe-1aba-554f-8f55-520e6eaaaaba
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column date_day
+		dataType: dateTime
+		isKey
+		formatString: yyyy-mm-dd
+		lineageTag: 91d0df3e-5fd2-5f05-8155-78b346d81454
+		summarizeBy: none
+		sourceColumn: date_day
+
+	column is_weekend
+		dataType: boolean
+		lineageTag: ae15105b-498c-52bf-a5a5-c0e527340be2
+		summarizeBy: none
+		sourceColumn: is_weekend
+
+	column is_holiday
+		dataType: boolean
+		lineageTag: 407a9697-ee70-5cd2-95d8-44c7c6e8bd6b
+		summarizeBy: none
+		sourceColumn: is_holiday
+
+	column holiday_name
+		dataType: string
+		lineageTag: 4c02e0c2-eec3-5333-bccb-b2b2a624a1e9
+		summarizeBy: none
+		sourceColumn: holiday_name
+
+	column month_of_year
+		dataType: int64
+		isHidden
+		lineageTag: 74955a7f-56b6-55be-bc4d-fbbf53a30473
+		summarizeBy: none
+		sourceColumn: month_of_year
+
+	column month_name
+		dataType: string
+		lineageTag: ecffb428-dc30-57cb-89b0-23d22739fc6f
+		summarizeBy: none
+		sourceColumn: month_name
+		sortByColumn: month_of_year
+
+	column month_start_date
+		dataType: dateTime
+		formatString: mmm yyyy
+		lineageTag: eebf7496-7297-529c-b20c-9bac1bc66d1a
+		summarizeBy: none
+		sourceColumn: month_start_date
+
+	column quarter_of_year
+		dataType: int64
+		lineageTag: c2fa85a3-c091-5dcb-a465-eff6a70b4160
+		summarizeBy: none
+		sourceColumn: quarter_of_year
+
+	column year_number
+		dataType: int64
+		lineageTag: 720559bf-09e0-53bb-8f78-e9bd6dd2f209
+		summarizeBy: none
+		sourceColumn: year_number
+
+	column fiscal_year_number
+		dataType: int64
+		lineageTag: f0f408bb-f310-5e4d-99a6-69650ea7ea8a
+		summarizeBy: none
+		sourceColumn: fiscal_year_number
+
+	column fiscal_quarter_of_year
+		dataType: int64
+		lineageTag: 7db4a2ad-3e72-52c7-9c37-b2913afc6f2c
+		summarizeBy: none
+		sourceColumn: fiscal_quarter_of_year
+
+	partition dim_date = m
+		mode: import
+		source =
+				let
+					Source = PostgreSQL.Database(PgServer, PgDatabase),
+					Data = Source{[Schema = "marts", Item = "dim_date"]}[Data],
+					Columns = Table.SelectColumns(Data, {"date_key", "date_day", "is_weekend", "is_holiday", "holiday_name", "month_of_year", "month_name", "month_start_date", "quarter_of_year", "year_number", "fiscal_year_number", "fiscal_quarter_of_year"}),
+					Known = Table.SelectRows(Columns, each [date_key] <> -1)
+				in
+					Known

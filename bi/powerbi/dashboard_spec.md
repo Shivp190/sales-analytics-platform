@@ -12,11 +12,15 @@ contract for both. Colours and typography come from
 Canvas is 1280 × 720 (16:9) throughout, so pages can be presented as slides
 without rescaling.
 
-**About the numbers in the wireframes.** Card values, the regional split and the
-category tables are the real figures from the full-scale warehouse, so a layout
-can be checked against what will actually render. The territory matrix and the
-cohort matrix carry *illustrative* values — they show the shape and the drill
-levels, not verified totals.
+**About the numbers in the wireframes.** They are the real figures from the
+full-scale warehouse for each page's default selection, so a layout can be
+checked against what should render: August 2026 on Executive Overview and
+Customers, 2025 on Sales Performance, all months on Returns.
+
+**Why pages open with a period selected.** With nothing selected, a
+year-over-year figure would compare 44 months with the 32 that have a prior year.
+The YoY measures return blank in that case. The monthly trend charts ignore the
+page's period slicer, since a trend of one month is a dot.
 
 ---
 
@@ -54,16 +58,16 @@ with the right impression.*
 ├──────────────┬──────────────┬──────────────┬──────────────┬──────────────────┤
 │ REVENUE      │ GROSS MARGIN │ ORDERS       │ AVG ORDER    │ ACTIVE CUSTOMERS │
 │ $8.4M        │ 18.8%        │ 1,552        │ $5,422       │ 1,068            │
-│ ▲ 26.6% YoY  │ ▼ 0.4pp YoY  │ ▲ 19.1% YoY  │ ▲ 6.3% YoY   │ ▲ 12.4% YoY      │
+│ ▲ 26.6% YoY  │ ▼ 0.3pp YoY  │ ▲ 18.3% YoY  │ ▲ 7.0% YoY   │ ▲ 17.1% YoY      │
 ├──────────────┴──────────────┴──────────────┴─────┬────────────────────────────┤
 │                                                   │                            │
 │   Revenue by month, with prior year               │   Revenue by region        │
 │   ── current   ┄┄ prior year                      │   (horizontal bars,        │
 │                                                   │    ranked, data labels)    │
 │      ╱╲      ╱╲        ╱╲                         │                            │
-│   ╱╲╱  ╲╱╲╱╲╱  ╲╱╲  ╱╲╱  ╲                        │   North America  ████ 73%  │
-│   ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄                        │   EMEA           ██   19%  │
-│                                                   │   Latin America  █     8%  │
+│   ╱╲╱  ╲╱╲╱╲╱  ╲╱╲  ╱╲╱  ╲                        │   North America  ████ 71%  │
+│   ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄                        │   EMEA           ██   23%  │
+│                                                   │   Latin America  █     6%  │
 │   Jan ─────────────────────────── Aug             │                            │
 ├───────────────────────────────────────────────────┴────────────────────────────┤
 │   Revenue and margin % by month (combo: columns + line on secondary axis)       │
@@ -97,20 +101,20 @@ low-margin Electronics mix grows. Those two facts belong in one eyeline.
 │  Revenue by category and month          │  Margin % by category               │
 │  (stacked columns, monthly)             │  (bars, ranked ascending)           │
 │                                         │                                     │
-│   ███ Electronics                       │   Electronics    ███      23.4%     │
-│   ███ Apparel                           │   Furniture      █████    32.3%     │
-│   ███ Furniture                         │   Office Supp.   ██████   36.2%     │
-│   ███ Accessories                       │   Accessories    ███████  48.0%     │
-│   ███ Office Supplies                   │   Apparel        ████████ 50.7%     │
+│   ███ Electronics                       │   Electronics    ██       10.6%     │
+│   ███ Apparel                           │   Furniture      ████     20.2%     │
+│   ███ Furniture                         │   Office Supp.   █████    25.2%     │
+│   ███ Accessories                       │   Accessories    ███████  39.1%     │
+│   ███ Office Supplies                   │   Apparel        ████████ 42.2%     │
 ├────────────────────────────────────────┴─────────────────────────────────────┤
-│  Territory detail (matrix: region → country → territory) — values illustrative│
+│  Territory detail (matrix: region → country → territory), 2025                │
 │  ┌──────────────────┬──────────┬──────────┬──────────┬──────────┬──────────┐ │
 │  │ Region / Country │ Revenue  │ Units    │ Margin % │ AOV      │ YoY %    │ │
 │  ├──────────────────┼──────────┼──────────┼──────────┼──────────┼──────────┤ │
-│  │ ▾ North America  │ $168.1M  │  432,180 │   17.9%  │  $5,412  │  ▲ 21.4% │ │
-│  │     United States│ $138.5M  │  356,902 │   18.1%  │  $5,380  │  ▲ 22.0% │ │
-│  │     Canada       │  $29.6M  │   75,278 │   17.1%  │  $5,551  │  ▲ 18.9% │ │
-│  │ ▾ EMEA           │  $52.9M  │  134,112 │   18.4%  │  $6,104  │  ▲ 19.8% │ │
+│  │ ▾ North America  │  $59.9M  │  151,554 │   15.2%  │  $4,781  │  ▲ 18.8% │ │
+│  │     United States│  $51.0M  │  128,020 │   16.0%  │  $4,819  │  ▲ 17.9% │ │
+│  │     Canada       │   $8.9M  │   23,534 │   11.0%  │  $4,575  │  ▲ 24.2% │ │
+│  │ ▾ EMEA           │  $17.2M  │   40,102 │   22.6%  │  $5,262  │  ▲ 43.4% │ │
 │  └──────────────────┴──────────┴──────────┴──────────┴──────────┴──────────┘ │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -148,13 +152,14 @@ answer.
 │  Cohort retention matrix                                                      │
 │  Rows: cohort month (dim_customer[cohort_month])                              │
 │  Cols: months since first order (0, 1, 2 …)                                   │
-│  Values: % of cohort ordering, light → dark. Values below illustrative.        │
+│  Values: % of cohort ordering, light → dark.                                   │
 │                                                                                │
 │         │  0  │  1  │  2  │  3  │  4  │  5  │  6  │                            │
-│  2023-01│ 100%│  41%│  33%│  29%│  27%│  26%│  25%│                            │
-│  2023-02│ 100%│  43%│  35%│  31%│  28%│  27%│   – │                            │
-│  2023-03│ 100%│  44%│  36%│  32%│  30%│   – │   – │                            │
-│         The triangle is expected: later cohorts have had less time.            │
+│  2023-01│  99%│  42%│  41%│  48%│  45%│  38%│  36%│                            │
+│  2023-02│  99%│  37%│  35%│  40%│  33%│  33%│  29%│                            │
+│  2026-05│  99%│  60%│  46%│  46%│   – │   – │   – │                            │
+│         Later cohorts have had less time. Month 0 is below 100% where a first  │
+│         order was cancelled: the cohort month counts it, the measure does not. │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -183,15 +188,15 @@ explanation will distrust the whole report.
 │  Returns                                    [Date ▾] [Region ▾] [Cat ▾]      │
 ├──────────────┬──────────────┬──────────────┬─────────────────────────────────┤
 │ RETURN RATE  │ REFUNDS      │ RETURNED     │ NET REVENUE AFTER REFUNDS       │
-│ 8.10%        │ $23.5M       │ 56,427 units │ $247.5M                         │
+│ 8.11%        │ $23.5M       │ 56,427 units │ $247.5M                         │
 ├──────────────┴──────────────┴─────┬────────┴─────────────────────────────────┤
 │  Return rate by category            │  Reasons (bars, ranked)                 │
 │  (bars, ranked descending)          │                                         │
 │   Apparel          ████████ 11.7%   │   no_longer_needed    ████████          │
-│   Electronics      ██████    9.0%   │   damaged_in_transit  ██████            │
-│   Furniture        █████     8.5%   │   not_as_described    █████             │
-│   Accessories      ████      6.9%   │   wrong_item_shipped  ████              │
-│   Office Supplies  ███       6.2%   │   quality_issue       ███               │
+│   Electronics      ██████    9.1%   │   not_as_described    ██████            │
+│   Furniture        █████     8.4%   │   damaged_in_transit  █████             │
+│   Accessories      ████      6.9%   │   quality_issue       ████              │
+│   Office Supplies  ███       6.2%   │   wrong_item_shipped  ████              │
 │                                     │   late_delivery       ██                │
 ├─────────────────────────────────────┴─────────────────────────────────────────┤
 │  Refunds by order month vs by return month (two lines)                        │

@@ -1,0 +1,122 @@
+table fact_sales
+	lineageTag: 5b4ca31c-c8be-5521-a5a8-815deb35cc1e
+
+	column order_line_id
+		dataType: string
+		isHidden
+		lineageTag: c64d6b1b-4ba9-56bc-b813-5f16264e5e46
+		summarizeBy: none
+		sourceColumn: order_line_id
+
+	column order_id
+		dataType: string
+		isHidden
+		lineageTag: 0c96cf6f-3f90-5bff-a73c-3f764c785a50
+		summarizeBy: none
+		sourceColumn: order_id
+
+	column date_key
+		dataType: int64
+		isHidden
+		lineageTag: 70c9aac7-bd9c-5884-8bef-f13ddb6466e4
+		summarizeBy: none
+		sourceColumn: date_key
+
+	column customer_key
+		dataType: string
+		isHidden
+		lineageTag: b2d9919d-c8b6-59f0-8d07-0b53abb277fb
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column product_key
+		dataType: string
+		isHidden
+		lineageTag: b9bebd8c-528c-576f-bdd0-0bb525b9625e
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column region_key
+		dataType: string
+		isHidden
+		lineageTag: 3396a10f-1ad6-5599-b27f-9519f4972a37
+		summarizeBy: none
+		sourceColumn: region_key
+
+	column order_date
+		dataType: dateTime
+		isHidden
+		formatString: yyyy-mm-dd
+		lineageTag: fd54ccf0-cff2-54ae-9425-0eaba995311d
+		summarizeBy: none
+		sourceColumn: order_date
+
+	column order_status
+		dataType: string
+		lineageTag: eaf25165-d9b4-5211-bb71-6df0f2967a57
+		summarizeBy: none
+		sourceColumn: order_status
+
+	column is_cancelled
+		dataType: boolean
+		lineageTag: f73b84a9-7680-5a7b-83f0-b8786536d97c
+		summarizeBy: none
+		sourceColumn: is_cancelled
+
+	column order_channel
+		dataType: string
+		lineageTag: 94a11ec8-9fa8-5e91-a44b-1e6f6e09f803
+		summarizeBy: none
+		sourceColumn: order_channel
+
+	column quantity
+		dataType: int64
+		isHidden
+		lineageTag: 1f3dadb0-4fa7-53df-96bf-90fc37fe7c7e
+		summarizeBy: none
+		sourceColumn: quantity
+
+	column gross_amount_usd
+		dataType: decimal
+		isHidden
+		lineageTag: 4a5647b1-7cef-5023-a87a-0023eee663d2
+		summarizeBy: none
+		sourceColumn: gross_amount_usd
+
+	column discount_amount_usd
+		dataType: decimal
+		isHidden
+		lineageTag: 88d100d9-5a18-51ba-baab-f3472fca7577
+		summarizeBy: none
+		sourceColumn: discount_amount_usd
+
+	column net_revenue_usd
+		dataType: decimal
+		isHidden
+		lineageTag: 02254f85-e80d-5feb-9e18-47fb27ef8f33
+		summarizeBy: none
+		sourceColumn: net_revenue_usd
+
+	column cogs_usd
+		dataType: decimal
+		isHidden
+		lineageTag: 792eeb1c-8e63-5909-a2b3-a94374d47d9f
+		summarizeBy: none
+		sourceColumn: cogs_usd
+
+	column gross_margin_usd
+		dataType: decimal
+		isHidden
+		lineageTag: 29e4e261-5ad7-598b-b5f2-3eb719d2ebf0
+		summarizeBy: none
+		sourceColumn: gross_margin_usd
+
+	partition fact_sales = m
+		mode: import
+		source =
+				let
+					Source = PostgreSQL.Database(PgServer, PgDatabase),
+					Data = Source{[Schema = "marts", Item = "fact_sales"]}[Data],
+					Columns = Table.SelectColumns(Data, {"order_line_id", "order_id", "date_key", "customer_key", "product_key", "region_key", "order_date", "order_status", "is_cancelled", "order_channel", "quantity", "gross_amount_usd", "discount_amount_usd", "net_revenue_usd", "cogs_usd", "gross_margin_usd"})
+				in
+					Columns

@@ -1,0 +1,57 @@
+table dim_product
+	lineageTag: b94831c1-eba8-555c-a863-8f49e0a1ee65
+
+	column product_key
+		dataType: string
+		isHidden
+		lineageTag: 9dc2f1bf-c6d8-5b46-886c-b4163d9dd61b
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column product_id
+		dataType: string
+		isHidden
+		lineageTag: 22212eb1-c736-5ed7-b43e-976c91ddd0fb
+		summarizeBy: none
+		sourceColumn: product_id
+
+	column product_name
+		dataType: string
+		lineageTag: 27ba0eea-7d2c-59eb-b7e1-eb906d831fe4
+		summarizeBy: none
+		sourceColumn: product_name
+
+	column category
+		dataType: string
+		lineageTag: c4cb7a7e-c963-5740-8800-3de16b0319d0
+		summarizeBy: none
+		sourceColumn: category
+
+	column subcategory
+		dataType: string
+		lineageTag: 61a49c60-3955-5363-b616-460ebbe651fe
+		summarizeBy: none
+		sourceColumn: subcategory
+
+	column brand
+		dataType: string
+		lineageTag: cf924192-2dfa-50ff-91d1-0b5cdea35b9b
+		summarizeBy: none
+		sourceColumn: brand
+
+	column is_current
+		dataType: boolean
+		isHidden
+		lineageTag: 093b17af-de92-5322-9d59-4e2a98302d6a
+		summarizeBy: none
+		sourceColumn: is_current
+
+	partition dim_product = m
+		mode: import
+		source =
+				let
+					Source = PostgreSQL.Database(PgServer, PgDatabase),
+					Data = Source{[Schema = "marts", Item = "dim_product"]}[Data],
+					Columns = Table.SelectColumns(Data, {"product_key", "product_id", "product_name", "category", "subcategory", "brand", "is_current"})
+				in
+					Columns

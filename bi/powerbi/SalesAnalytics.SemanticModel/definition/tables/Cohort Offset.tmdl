@@ -1,0 +1,13 @@
+table 'Cohort Offset'
+	lineageTag: 4888f1a8-ecea-567a-ac02-d93927860eff
+
+	column months_since_first_order
+		dataType: int64
+		formatString: 0
+		lineageTag: e082d19a-07d3-532e-a6b5-8709a2592420
+		summarizeBy: none
+		sourceColumn: [months_since_first_order]
+
+	partition 'Cohort Offset' = calculated
+		mode: import
+		source = SELECTCOLUMNS ( GENERATESERIES ( 0, 12, 1 ), "months_since_first_order", [Value] )

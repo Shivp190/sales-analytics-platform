@@ -1,0 +1,124 @@
+{
+  "name": "Sales Analytics",
+  "$schema": "https://raw.githubusercontent.com/microsoft/powerbi-desktop-samples/main/Report%20Theme%20JSON%20Schema/reportThemeSchema-2.114.json",
+
+  "dataColors": [
+    "#2A5D8F",
+    "#C8102E",
+    "#5B8C3E",
+    "#E28413",
+    "#6B4E9B",
+    "#0F7C87",
+    "#8C6A4A",
+    "#A0195B"
+  ],
+
+  "good": "#2E7D32",
+  "neutral": "#6B7280",
+  "bad": "#C62828",
+  "maximum": "#2A5D8F",
+  "center": "#E5E7EB",
+  "minimum": "#C8102E",
+  "null": "#9CA3AF",
+
+  "background": "#FFFFFF",
+  "secondaryBackground": "#F4F5F7",
+  "foreground": "#1F2933",
+  "tableAccent": "#2A5D8F",
+
+  "textClasses": {
+    "title": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 16,
+      "color": "#1F2933"
+    },
+    "header": {
+      "fontFace": "Segoe UI Semibold",
+      "fontSize": 12,
+      "color": "#1F2933"
+    },
+    "label": {
+      "fontFace": "Segoe UI",
+      "fontSize": 10,
+      "color": "#3E4C59"
+    },
+    "callout": {
+      "fontFace": "Segoe UI Light",
+      "fontSize": 34,
+      "color": "#1F2933"
+    }
+  },
+
+  "visualStyles": {
+    "*": {
+      "*": {
+        "_comment": "No drop shadows and no visual borders: a dashboard is read, not decorated, and every pixel of chrome is a pixel not spent on data.",
+        "background": [{ "show": true, "color": { "solid": { "color": "#FFFFFF" } }, "transparency": 0 }],
+        "border": [{ "show": false }],
+        "dropShadow": [{ "show": false }],
+        "visualHeader": [{ "show": true, "background": { "solid": { "color": "#FFFFFF" } }, "transparency": 100 }],
+        "title": [{ "show": true, "fontColor": { "solid": { "color": "#1F2933" } }, "alignment": "left" }]
+      }
+    },
+    "card": {
+      "*": {
+        "_comment": "Category label above the value, both left aligned, so a row of cards scans down one edge.",
+        "labels": [{ "color": { "solid": { "color": "#1F2933" } }, "fontSize": 30 }],
+        "categoryLabels": [{ "show": true, "color": { "solid": { "color": "#6B7280" } }, "fontSize": 10 }]
+      }
+    },
+    "lineChart": {
+      "*": {
+        "_comment": "Gridlines are for reading values, not for looking technical: horizontal only, and pale enough to sit behind the line.",
+        "y1AxisReferenceLine": [{ "show": false }],
+        "xAxis": [{ "showAxisTitle": false, "gridlineShow": false, "fontSize": 10 }],
+        "yAxis": [{ "showAxisTitle": false, "gridlineShow": true, "gridlineColor": { "solid": { "color": "#E5E7EB" } }, "fontSize": 10 }],
+        "labels": [{ "show": false }],
+        "legend": [{ "show": true, "position": "TopCenter", "showTitle": false, "fontSize": 10 }]
+      }
+    },
+    "columnChart": {
+      "*": {
+        "xAxis": [{ "showAxisTitle": false, "gridlineShow": false, "fontSize": 10 }],
+        "yAxis": [{ "showAxisTitle": false, "gridlineShow": true, "gridlineColor": { "solid": { "color": "#E5E7EB" } }, "fontSize": 10 }],
+        "legend": [{ "show": false }],
+        "labels": [{ "show": false }]
+      }
+    },
+    "barChart": {
+      "*": {
+        "_comment": "Bars carry data labels because a ranked bar chart is read as a list of values, and the axis then earns nothing.",
+        "xAxis": [{ "show": false }],
+        "yAxis": [{ "showAxisTitle": false, "fontSize": 10 }],
+        "labels": [{ "show": true, "fontSize": 10, "color": { "solid": { "color": "#3E4C59" } } }],
+        "legend": [{ "show": false }]
+      }
+    },
+    "tableEx": {
+      "*": {
+        "grid": [{ "gridVertical": false, "gridHorizontal": true, "gridHorizontalColor": { "solid": { "color": "#E5E7EB" } }, "rowPadding": 4 }],
+        "columnHeaders": [{ "fontColor": { "solid": { "color": "#1F2933" } }, "backColor": { "solid": { "color": "#F4F5F7" } }, "fontSize": 10 }],
+        "values": [{ "fontSize": 10, "backColorPrimary": { "solid": { "color": "#FFFFFF" } }, "backColorSecondary": { "solid": { "color": "#FFFFFF" } } }]
+      }
+    },
+    "pivotTable": {
+      "*": {
+        "grid": [{ "gridVertical": false, "gridHorizontal": true, "gridHorizontalColor": { "solid": { "color": "#E5E7EB" } }, "rowPadding": 4 }],
+        "columnHeaders": [{ "fontColor": { "solid": { "color": "#1F2933" } }, "backColor": { "solid": { "color": "#F4F5F7" } }, "fontSize": 10 }],
+        "values": [{ "fontSize": 10 }]
+      }
+    },
+    "slicer": {
+      "*": {
+        "header": [{ "show": true, "fontColor": { "solid": { "color": "#6B7280" } }, "fontSize": 10 }],
+        "items": [{ "fontColor": { "solid": { "color": "#1F2933" } }, "fontSize": 10 }]
+      }
+    },
+    "page": {
+      "*": {
+        "background": [{ "color": { "solid": { "color": "#F4F5F7" } }, "transparency": 0 }],
+        "outspace": [{ "color": { "solid": { "color": "#F4F5F7" } }, "transparency": 0 }]
+      }
+    }
+  }
+}

@@ -1,0 +1,37 @@
+table dim_region
+	lineageTag: e85a6b11-8043-5163-a8a7-5788d9316082
+
+	column region_key
+		dataType: string
+		isHidden
+		lineageTag: 13a338e4-62e1-5f71-8539-46a249b0d01f
+		summarizeBy: none
+		sourceColumn: region_key
+
+	column sales_territory
+		dataType: string
+		lineageTag: f3db8647-970d-510b-bf36-ea051b1cd89a
+		summarizeBy: none
+		sourceColumn: sales_territory
+
+	column country_name
+		dataType: string
+		lineageTag: f56740a7-c30b-5132-914e-072a745342fb
+		summarizeBy: none
+		sourceColumn: country_name
+
+	column region
+		dataType: string
+		lineageTag: 1171d1d4-2f0c-53b2-90e4-f21971f49f1c
+		summarizeBy: none
+		sourceColumn: region
+
+	partition dim_region = m
+		mode: import
+		source =
+				let
+					Source = PostgreSQL.Database(PgServer, PgDatabase),
+					Data = Source{[Schema = "marts", Item = "dim_region"]}[Data],
+					Columns = Table.SelectColumns(Data, {"region_key", "sales_territory", "country_name", "region"})
+				in
+					Columns

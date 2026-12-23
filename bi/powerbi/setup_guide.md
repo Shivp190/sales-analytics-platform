@@ -7,6 +7,35 @@ skipped.
 
 ---
 
+## Start from the project
+
+`SalesAnalytics.pbip` already contains everything steps 2 to 5 describe: tables,
+relationships, date table, measures and theme, plus the four pages laid out to
+[`dashboard_spec.md`](dashboard_spec.md). Power BI Desktop runs on Windows only.
+
+1. Start the warehouse with `make up`. If Desktop is on another machine, that
+   machine needs network access to Postgres.
+2. Open `bi/powerbi/SalesAnalytics.pbip`. If Desktop does not offer to open it,
+   enable **Power BI Project (.pbip)** under Options ▸ Preview features.
+3. If Postgres is not at `localhost:5433`, change the `PgServer` parameter under
+   Transform data ▸ Edit parameters.
+4. Refresh, signing in as `bi_reader` (step 1). No credentials are stored in the
+   project.
+5. Do the validation in step 6 before trusting any visual.
+
+The files pass Microsoft's published PBIP schemas, and the model loads in its
+Tabular Object Model library. Neither evaluates DAX or draws a visual, so the
+first refresh in Desktop is the first real test of both.
+
+The project was scaffolded by [`generate_pbip.py`](generate_pbip.py). Once it has
+been edited in Desktop, the saved project is the source of truth: running the
+script again with `--force` discards those edits.
+
+The steps below explain what the project sets up and why, and how to do it by
+hand.
+
+---
+
 ## 1. Connect as `bi_reader`, not as the owner
 
 ```
@@ -107,12 +136,11 @@ Table tools ▸ Mark as date table ▸ Date column: date_day
 plausible and are wrong at year boundaries. If the validation in step 6 is off
 only in January, this is why.
 
-`dim_date` carries an unknown member with `date_key = -1` and a null `date_day`.
-Power BI accepts the mark regardless. Filter it out of visuals with a page- or
-visual-level filter on `date_key <> -1`, or hide it with a `Show Date` flag
-column — do not delete the row, because facts whose reference does not resolve
-join to it, and removing it would make them vanish from totals instead of
-appearing as Unknown.
+`dim_date` carries an unknown member with `date_key = -1` and a null `date_day`,
+and a date table may not contain nulls. Filter the row out in Power Query with
+`date_key <> -1`. Nothing disappears from totals: a fact whose key has no match
+is still counted, under the blank row Power BI adds to the dimension. The
+current data has no such facts.
 
 ---
 
@@ -159,7 +187,7 @@ At full scale, expect:
 | Revenue, all months | **$270,963,401.74** |
 | Months | 44, from 2023-01 to 2026-08 |
 | Gross margin | 18.1% |
-| Return rate (units) | 8.10% |
+| Return rate (units) | 8.11% |
 | `Revenue YoY %` | blank for 2023-01 … 2023-12 |
 | `Retention Rate` | blank for 2023-01 only |
 
@@ -170,11 +198,12 @@ one of them, not rounding: both work in numeric rather than float.
 Causes, in order of likelihood:
 
 1. `dim_date` is not marked as the date table → wrong at year boundaries.
-2. A measure lost its `is_cancelled = FALSE` filter → high by about 1.8%.
+2. A measure lost its `is_cancelled = FALSE ()` filter → high by about 1.8%.
 3. `fact_returns`' active date relationship is on `return_date_key` → return
    rate shifted by the returns lag.
 4. A customer count used `customer_key` instead of `customer_id` → inflated by
-   the number of SCD2 versions.
+   the number of SCD2 versions. If it is the *same* number every month, it counts
+   `dim_customer` directly instead of reading ids through `fact_sales`.
 5. The unknown member (`date_key = -1`) is not filtered out of a visual → an
    extra row with a blank date.
 
