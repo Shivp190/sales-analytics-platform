@@ -689,7 +689,8 @@ data-quality publish must come straight after the build or it records whatever
 ran last.
 
 `dbt docs generate --static` inlines the manifest and catalog into one file,
-which a second job deploys to GitHub Pages from `main`. Pull requests build the
+which a second job deploys to GitHub Pages from `main` when the repository
+variable `PUBLISH_DOCS` is `true`. Pull requests build the
 docs and prove they generate, but deploy nothing.
 
 ### Making CI honest at 5% scale

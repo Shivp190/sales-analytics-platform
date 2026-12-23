@@ -153,8 +153,8 @@ screenshots. Phases 9 and 10 are written but not finished: CI has never run on
 GitHub, and the report has not been opened in Power BI Desktop.
 
 - [x] Merge `phase-5-dimensions` into `main` (it holds everything from Phase 5 on)
-- [ ] Create the GitHub repo, add it as `origin` and push `main`
-- [ ] Set the repo's Pages source to "GitHub Actions" so the docs job can deploy
+- [x] Create the GitHub repo, add it as `origin` and push `main`
+- [ ] Enable Pages with source "GitHub Actions" and set the repo variable `PUBLISH_DOCS=true` (needs a public repo or a paid plan)
 - [ ] Get a green CI run on a PR and confirm the dbt docs site is live (Phase 9)
 - [x] Scaffold the four report pages and the model as a PBIP project
 - [ ] Open `SalesAnalytics.pbip` in Power BI Desktop, refresh, and fix whatever does not render (Phase 10)
