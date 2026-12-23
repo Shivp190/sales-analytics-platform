@@ -24,7 +24,7 @@ Power BI semantic layer.
 > [PLAN.md](PLAN.md).
 
 ```
-178k fact rows · 44 months · 5 currencies · 428 dbt tests · 221 pytest tests
+178k fact rows · 44 months · 5 currencies · 397 dbt tests · 221 pytest tests
 ```
 
 ## Architecture
@@ -181,7 +181,7 @@ make all                      # everything below, in order
 | `ingest` | Load CSVs + fetch live FX into `raw` | 30s |
 | `dbt-deps` | Install dbt packages | 5s |
 | `replay` | Walk 44 month-ends building SCD2 history | 3–4 min |
-| `dbt-build` | Models, snapshots and 427 tests | 6s |
+| `dbt-build` | Models, snapshots and 397 tests | 6s |
 | `docs` | dbt docs, including a self-contained page | 5s |
 | `data-dictionary` | Regenerate `docs/data_dictionary.md` | 2s |
 
