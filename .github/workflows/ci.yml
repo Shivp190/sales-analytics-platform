@@ -31,6 +31,9 @@ env:
   BI_READER_PASSWORD: ci_bi_reader_password
   DBT_PROFILES_DIR: ${{ github.workspace }}/warehouse
   DBT_THREADS: "4"
+  # Postgres here is a service container, not a compose service, so the Make
+  # targets that run SQL must use the runner's psql. See PSQL in the Makefile.
+  PSQL_LOCAL: "1"
 
 jobs:
   build:

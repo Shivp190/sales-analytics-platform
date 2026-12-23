@@ -15,6 +15,17 @@ COMPOSE ?= docker compose
 PG_SERVICE ?= postgres
 PG_CONTAINER ?= sales_analytics_pg
 
+# How recipes reach the database. Locally that is psql inside the compose
+# container, so no client is needed on the host. A GitHub Actions `services:`
+# container belongs to no compose project, so `compose exec` cannot find it:
+# CI sets PSQL_LOCAL=1 to use the runner's own client over TCP instead.
+ifeq ($(PSQL_LOCAL),1)
+PSQL = PGPASSWORD="$(POSTGRES_PASSWORD)" psql -h "$(POSTGRES_HOST)" -p "$(POSTGRES_PORT)" \
+	-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)"
+else
+PSQL = $(COMPOSE) exec -T $(PG_SERVICE) psql -U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)"
+endif
+
 .PHONY: help install check-env up down psql db-check db-reset generate \
         generate-small generate-late ingest ingest-csv ingest-fx replay replay-dates \
         verify-incremental dq dq-publish dq-summary dq-breakage db-init docs-serve \
@@ -85,8 +96,7 @@ db-init: check-env  ## Create schemas and the bi_reader role via a local psql cl
 	@echo "schemas and bi_reader ready on $(POSTGRES_HOST):$(POSTGRES_PORT)/$(POSTGRES_DB)"
 
 db-check: check-env  ## Verify schemas, bi_reader role, and its grants
-	@$(COMPOSE) exec -T $(PG_SERVICE) psql -v ON_ERROR_STOP=1 -v bi_user="$(BI_READER_USER)" \
-		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" < docker/checks/db_check.sql
+	@$(PSQL) -v ON_ERROR_STOP=1 -v bi_user="$(BI_READER_USER)" < docker/checks/db_check.sql
 
 db-reset: check-env  ## Destroy the database volume and re-initialise from scratch
 	$(COMPOSE) down -v
@@ -147,8 +157,7 @@ replay: check-env  ## Replay the loader timeline to build real SCD2 snapshot his
 	@echo "building staging models"
 	@$(DBT) run --quiet --select staging
 	@echo "resetting snapshot history"
-	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
-		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" \
+	@$(PSQL) -q -v ON_ERROR_STOP=1 \
 		-c "drop table if exists snapshots.snap_customers, snapshots.snap_products;"
 	@dates=$$($(UV) run python -c "$$REPLAY_DATES_PY" \
 		$(REPLAY_START) $(REPLAY_END) $(REPLAY_STEP_MONTHS)); \
@@ -187,18 +196,15 @@ verify-incremental: check-env  ## Prove an incremental fact run equals a full re
 	@$(DBT) run --quiet --select staging
 	@echo "4/7 incremental run"
 	@$(DBT) run --quiet --select fact_sales fact_returns
-	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
-		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" < docker/checks/incremental_capture.sql
+	@$(PSQL) -q -v ON_ERROR_STOP=1 < docker/checks/incremental_capture.sql
 	@echo "5/7 full refresh of the same data"
 	@$(DBT) run --quiet --full-refresh --select fact_sales fact_returns
 	@echo "6/7 comparing"
-	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
-		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" < docker/checks/incremental_compare.sql
+	@$(PSQL) -q -v ON_ERROR_STOP=1 < docker/checks/incremental_compare.sql
 	@echo "7/7 restoring the canonical dataset"
 	@$(UV) run ingest generate --force > /dev/null
 	@$(UV) run ingest csv > /dev/null
-	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
-		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" \
+	@$(PSQL) -q -v ON_ERROR_STOP=1 \
 		-c "delete from raw.orders where _source_file = 'orders_late.csv';" \
 		-c "delete from raw.order_lines where _source_file = 'order_lines_late.csv';"
 	@$(DBT) run --quiet --select staging
@@ -235,8 +241,7 @@ dq-summary: check-env  ## Show recent warnings and failures from audit.dq_result
 	$(UV) run ingest dq-summary
 
 dq-breakage: check-env  ## Break the data on purpose and show the tests catching it
-	@$(COMPOSE) exec -T $(PG_SERVICE) psql -q -v ON_ERROR_STOP=1 \
-		-U "$(POSTGRES_USER)" -d "$(POSTGRES_DB)" < docker/checks/dq_breakage.sql
+	@$(PSQL) -q -v ON_ERROR_STOP=1 < docker/checks/dq_breakage.sql
 	@echo ""
 	@echo "running the suite against deliberately broken data"
 	-@$(DBT) build
