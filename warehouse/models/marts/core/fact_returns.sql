@@ -60,6 +60,7 @@ sales as (
         currency_code,
         quantity,
         net_revenue_usd,
+        is_cancelled,
         warehouse_loaded_at
     from {{ ref('fact_sales') }}
 
@@ -83,6 +84,7 @@ joined as (
         sales.currency_code,
         sales.quantity as sold_quantity,
         sales.net_revenue_usd as sale_net_revenue_usd,
+        sales.is_cancelled,
         greatest(returns.loaded_at, sales.warehouse_loaded_at) as warehouse_loaded_at
 
     from returns
@@ -139,6 +141,7 @@ select
     refund_amount_local,
     refund_usd,
     sale_net_revenue_usd,
+    is_cancelled,
 
     warehouse_loaded_at
 
