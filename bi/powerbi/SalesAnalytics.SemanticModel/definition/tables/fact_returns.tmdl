@@ -1,0 +1,93 @@
+table fact_returns
+	lineageTag: 78a06663-be24-5f8f-823f-67cec0701217
+
+	column return_id
+		dataType: string
+		isHidden
+		lineageTag: 6a1a7f7f-0d57-5516-b110-5930c0bc0868
+		summarizeBy: none
+		sourceColumn: return_id
+
+	column is_cancelled
+		dataType: boolean
+		lineageTag: 2381a827-7f04-5b0f-8383-17b33a28945a
+		summarizeBy: none
+		sourceColumn: is_cancelled
+
+	column order_line_id
+		dataType: string
+		isHidden
+		lineageTag: 5f3f2230-ba61-5814-a4a3-6d5ee744c2cc
+		summarizeBy: none
+		sourceColumn: order_line_id
+
+	column return_date_key
+		dataType: int64
+		isHidden
+		lineageTag: cbe812c3-c1ab-58ec-bc73-3813183342ed
+		summarizeBy: none
+		sourceColumn: return_date_key
+
+	column order_date_key
+		dataType: int64
+		isHidden
+		lineageTag: 9191cfd8-5b1f-500b-9f67-8839bf19f339
+		summarizeBy: none
+		sourceColumn: order_date_key
+
+	column customer_key
+		dataType: string
+		isHidden
+		lineageTag: 9860b87b-9328-5619-a990-8c2cef0172dc
+		summarizeBy: none
+		sourceColumn: customer_key
+
+	column product_key
+		dataType: string
+		isHidden
+		lineageTag: 601ebb70-3758-5397-ab78-5a65410cf062
+		summarizeBy: none
+		sourceColumn: product_key
+
+	column region_key
+		dataType: string
+		isHidden
+		lineageTag: 8c8a397c-1139-57f5-8df1-7eefed174a30
+		summarizeBy: none
+		sourceColumn: region_key
+
+	column reason_code
+		dataType: string
+		lineageTag: 58322ca6-6f8c-548e-9b20-84cea312fb20
+		summarizeBy: none
+		sourceColumn: reason_code
+
+	column item_condition
+		dataType: string
+		lineageTag: af1da854-f72b-56f1-9e66-dc3d8ad42e88
+		summarizeBy: none
+		sourceColumn: item_condition
+
+	column returned_quantity
+		dataType: int64
+		isHidden
+		lineageTag: 91b889a1-4899-53b1-8028-1208a98db54f
+		summarizeBy: none
+		sourceColumn: returned_quantity
+
+	column refund_usd
+		dataType: decimal
+		isHidden
+		lineageTag: 1fdbe65c-65f5-55df-a13c-6e80a4a26e88
+		summarizeBy: none
+		sourceColumn: refund_usd
+
+	partition fact_returns = m
+		mode: import
+		source =
+				let
+					Source = PostgreSQL.Database(PgServer, PgDatabase),
+					Data = Source{[Schema = "marts", Item = "fact_returns"]}[Data],
+					Columns = Table.SelectColumns(Data, {"return_id", "is_cancelled", "order_line_id", "return_date_key", "order_date_key", "customer_key", "product_key", "region_key", "reason_code", "item_condition", "returned_quantity", "refund_usd"})
+				in
+					Columns

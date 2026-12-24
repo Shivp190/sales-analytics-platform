@@ -31,6 +31,9 @@ env:
   BI_READER_PASSWORD: ci_bi_reader_password
   DBT_PROFILES_DIR: ${{ github.workspace }}/warehouse
   DBT_THREADS: "4"
+  # Postgres here is a service container, not a compose service, so the Make
+  # targets that run SQL must use the runner's psql. See PSQL in the Makefile.
+  PSQL_LOCAL: "1"
 
 jobs:
   build:
@@ -210,7 +213,12 @@ jobs:
   publish-docs:
     name: Publish dbt docs to Pages
     needs: build
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    # Opt-in: Pages is not available to a private repository on a free plan, and
+    # the deploy would fail every push to main. Once Pages is enabled, set the
+    # repository variable PUBLISH_DOCS to true.
+    if: >-
+      github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+      && vars.PUBLISH_DOCS == 'true'
     runs-on: ubuntu-latest
     permissions:
       pages: write

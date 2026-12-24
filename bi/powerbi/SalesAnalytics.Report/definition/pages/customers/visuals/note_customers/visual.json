@@ -1,0 +1,35 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/visualContainer/2.4.0/schema.json",
+  "name": "note_customers",
+  "position": {
+    "x": 930,
+    "y": 390,
+    "z": 10000,
+    "width": 330,
+    "height": 315,
+    "tabOrder": 10000
+  },
+  "visual": {
+    "visualType": "textbox",
+    "objects": {
+      "general": [
+        {
+          "properties": {
+            "paragraphs": [
+              {
+                "textRuns": [
+                  {
+                    "value": "Retention compares each month with the month before it, so it is blank for January 2023. Customers are counted under the segment they held when they ordered. 57 of them ordered under more than one, so segment counts can add up to slightly more than the company total.",
+                    "textStyle": {
+                      "fontSize": "10pt"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}

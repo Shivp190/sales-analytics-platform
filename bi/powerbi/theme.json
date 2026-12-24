@@ -2,7 +2,6 @@
   "name": "Sales Analytics",
   "$schema": "https://raw.githubusercontent.com/microsoft/powerbi-desktop-samples/main/Report%20Theme%20JSON%20Schema/reportThemeSchema-2.114.json",
 
-  "_comment_palette": "Categorical colours are ordered so the first five are distinguishable in the three common forms of colour blindness and in greyscale. They are not a rainbow: the eye should be able to follow one series across a chart without a legend lookup.",
   "dataColors": [
     "#2A5D8F",
     "#C8102E",
@@ -14,7 +13,6 @@
     "#A0195B"
   ],
 
-  "_comment_semantics": "Good and bad are fixed to a single pair everywhere. A dashboard that uses green for growth on one page and for a product category on another teaches people to stop reading colour as meaning.",
   "good": "#2E7D32",
   "neutral": "#6B7280",
   "bad": "#C62828",

@@ -518,6 +518,13 @@ models:
       - name: currency_code
         description: >
           Currency of the originating order, which the refund was issued in.
+      - name: is_cancelled
+        description: >
+          True when the originating order was cancelled. Inherited from fact_sales
+          so the Power BI measures, which cannot filter one fact by another, can
+          exclude these returns as the KPI layer does.
+        tests:
+          - not_null
       - name: return_date_key
         description: Date the return was recorded, as an integer yyyymmdd.
         tests:

@@ -1,0 +1,68 @@
+table kpi_executive_summary
+	isHidden
+	lineageTag: b7c2baf5-5de5-55a0-85cd-6a1e85171cec
+
+	column month_start_date
+		dataType: dateTime
+		formatString: mmm yyyy
+		lineageTag: 85b83e73-d31d-568d-b94c-1eacfc50edca
+		summarizeBy: none
+		sourceColumn: month_start_date
+
+	column revenue_usd
+		dataType: decimal
+		lineageTag: f4df5ad9-6129-534d-810b-4aca611299da
+		summarizeBy: none
+		sourceColumn: revenue_usd
+
+	column units_sold
+		dataType: int64
+		lineageTag: 5d64f654-7062-50f1-9605-0666a711e668
+		summarizeBy: none
+		sourceColumn: units_sold
+
+	column gross_margin_pct
+		dataType: double
+		lineageTag: a2bbc90f-122a-5c05-93c7-b625e383e83b
+		summarizeBy: none
+		sourceColumn: gross_margin_pct
+
+	column orders
+		dataType: int64
+		lineageTag: 43d71413-ddb9-5f90-bfca-dfe451216325
+		summarizeBy: none
+		sourceColumn: orders
+
+	column active_customers
+		dataType: int64
+		lineageTag: 0c680f04-75bf-5d73-a18f-f501d61cf3ab
+		summarizeBy: none
+		sourceColumn: active_customers
+
+	column new_customers
+		dataType: int64
+		lineageTag: f05bbc43-1021-5ac8-8b48-cda542d64c92
+		summarizeBy: none
+		sourceColumn: new_customers
+
+	column retention_rate_pct
+		dataType: double
+		lineageTag: 33ea039e-624d-5747-ac35-fe6eba83cb21
+		summarizeBy: none
+		sourceColumn: retention_rate_pct
+
+	column return_rate_units_pct
+		dataType: double
+		lineageTag: 39cf0691-0d1e-5ea9-8f7c-b2c524ceeade
+		summarizeBy: none
+		sourceColumn: return_rate_units_pct
+
+	partition kpi_executive_summary = m
+		mode: import
+		source =
+				let
+					Source = PostgreSQL.Database(PgServer, PgDatabase),
+					Data = Source{[Schema = "kpi", Item = "kpi_executive_summary"]}[Data],
+					Columns = Table.SelectColumns(Data, {"month_start_date", "revenue_usd", "units_sold", "gross_margin_pct", "orders", "active_customers", "new_customers", "retention_rate_pct", "return_rate_units_pct"})
+				in
+					Columns

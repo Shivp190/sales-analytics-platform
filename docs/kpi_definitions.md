@@ -198,7 +198,7 @@ sum(refund_usd) / nullif(sum(net_revenue_usd), 0)
 the originating sale's dimension keys, so the numerator and denominator always
 sit on the same dimension version.
 
-Currently 8.10% by units company-wide, ranging 6.2% (Office Supplies) to 11.7%
+Currently 8.11% by units company-wide, ranging 6.2% (Office Supplies) to 11.7%
 (Apparel).
 
 Valid at every grain.

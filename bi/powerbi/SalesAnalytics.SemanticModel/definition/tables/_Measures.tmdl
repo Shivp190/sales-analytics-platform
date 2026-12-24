@@ -1,0 +1,424 @@
+table _Measures
+	lineageTag: 773b639e-88db-58d3-b414-55dc6883c8cc
+
+	measure 'Completed Sales' = ```
+			CALCULATE (
+			    SUM ( fact_sales[net_revenue_usd] ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: \$#,0
+		isHidden
+		lineageTag: b17cd44f-2445-592b-b5e2-769b01580eef
+
+	measure Revenue = ```
+			CALCULATE (
+			    SUM ( fact_sales[net_revenue_usd] ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: \$#,0
+		lineageTag: c8614d32-8477-5edb-a98b-18d923aede29
+
+	measure 'Gross Revenue' = ```
+			CALCULATE (
+			    SUM ( fact_sales[gross_amount_usd] ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: \$#,0
+		lineageTag: 11f24529-4023-54d3-9a53-af9b4835439e
+
+	measure 'Discount Amount' = ```
+			CALCULATE (
+			    SUM ( fact_sales[discount_amount_usd] ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: \$#,0
+		lineageTag: 33317b4b-409a-5488-aba8-0f5133ede266
+
+	measure 'Discount Rate' = ```
+			DIVIDE ( [Discount Amount], [Gross Revenue] )
+			```
+		formatString: 0.0%
+		lineageTag: 2b372673-627c-52ab-8b10-3c42e0e222a5
+
+	measure 'Net Revenue After Refunds' = ```
+			[Revenue] - [Refunds]
+			```
+		formatString: \$#,0
+		lineageTag: a8894fe4-4f73-5470-8333-aaf6d0f8e135
+
+	measure COGS = ```
+			CALCULATE (
+			    SUM ( fact_sales[cogs_usd] ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: \$#,0
+		lineageTag: 99cee487-f900-59ac-89fb-83ae7d5e884a
+
+	measure 'Gross Margin' = ```
+			CALCULATE (
+			    SUM ( fact_sales[gross_margin_usd] ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: \$#,0
+		lineageTag: cbc3ad2e-bddc-524f-a231-b7cddf8a3932
+
+	measure 'Gross Margin %' = ```
+			DIVIDE ( [Gross Margin], [Revenue] )
+			```
+		formatString: 0.0%
+		lineageTag: ba00c743-6fc2-5e0b-9db6-928afad314a2
+
+	measure 'Units Sold' = ```
+			CALCULATE (
+			    SUM ( fact_sales[quantity] ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: #,0
+		lineageTag: 91009b1b-5e4b-5022-8773-460d3938ca9a
+
+	measure Orders = ```
+			CALCULATE (
+			    DISTINCTCOUNT ( fact_sales[order_id] ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: #,0
+		lineageTag: 8d9b8cca-38bc-5821-8538-0791745d53df
+
+	measure 'Average Order Value' = ```
+			DIVIDE ( [Revenue], [Orders] )
+			```
+		formatString: \$#,0.00
+		lineageTag: 66832b82-c758-57b2-a639-6e18537157a6
+
+	measure 'AOV by Category Guard' = ```
+			IF (
+			    ISFILTERED ( dim_product[category] )
+			        || ISFILTERED ( dim_product[subcategory] )
+			        || ISFILTERED ( dim_product[product_name] ),
+			    "Not defined per product — an order spans several categories",
+			    FORMAT ( [Average Order Value], "$#,0.00" )
+			)
+			```
+		lineageTag: 13915080-d8fe-5d21-a5d3-d3bc6b361735
+
+	measure 'Active Customers' = ```
+			CALCULATE (
+			    COUNTROWS ( SUMMARIZE ( fact_sales, dim_customer[customer_id] ) ),
+			    fact_sales[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: #,0
+		lineageTag: 376a7828-2603-51ee-bc7d-ab923d11c529
+
+	measure 'New Customers' = ```
+			VAR PeriodDates = VALUES ( dim_date[date_day] )
+			VAR CustomersWithFirstOrderInPeriod =
+			    FILTER (
+			        CALCULATETABLE (
+			            SUMMARIZE (
+			                fact_sales,
+			                dim_customer[customer_id]
+			            ),
+			            fact_sales[is_cancelled] = FALSE ()
+			        ),
+			        VAR FirstOrderDate =
+			            CALCULATE (
+			                MIN ( fact_sales[order_date] ),
+			                ALLEXCEPT ( dim_customer, dim_customer[customer_id] ),
+			                ALL ( dim_date ),
+			                ALL ( dim_region ),
+			                ALL ( dim_product ),
+			                fact_sales[is_cancelled] = FALSE ()
+			            )
+			        RETURN
+			            FirstOrderDate IN PeriodDates
+			    )
+			RETURN
+			    COUNTROWS ( CustomersWithFirstOrderInPeriod )
+			```
+		formatString: #,0
+		lineageTag: 3aeed58d-35cb-52e9-9882-0fa43c1c2a45
+
+	measure 'Returning Customers' = ```
+			[Active Customers] - [New Customers]
+			```
+		formatString: #,0
+		lineageTag: a63dd276-0d96-54c4-88e3-150a19d47a91
+
+	measure 'Prior Month Customers' = ```
+			CALCULATE (
+			    [Active Customers],
+			    DATEADD ( dim_date[date_day], -1, MONTH )
+			)
+			```
+		formatString: #,0
+		lineageTag: d6b4bcb7-b93c-5487-a6a0-dc401ec046b9
+
+	measure 'Retained Customers' = ```
+			VAR PriorMonthCustomers =
+			    CALCULATETABLE (
+			        SUMMARIZE ( fact_sales, dim_customer[customer_id] ),
+			        DATEADD ( dim_date[date_day], -1, MONTH ),
+			        fact_sales[is_cancelled] = FALSE ()
+			    )
+			VAR CurrentMonthCustomers =
+			    CALCULATETABLE (
+			        SUMMARIZE ( fact_sales, dim_customer[customer_id] ),
+			        fact_sales[is_cancelled] = FALSE ()
+			    )
+			RETURN
+			    COUNTROWS ( INTERSECT ( CurrentMonthCustomers, PriorMonthCustomers ) )
+			```
+		formatString: #,0
+		lineageTag: a9429c82-a6af-5be0-9a7f-6407f651c941
+
+	measure 'Retention Rate' = ```
+			DIVIDE ( [Retained Customers], [Prior Month Customers] )
+			```
+		formatString: 0.0%
+		lineageTag: 8565ec05-4468-58b8-8f6a-b70b6dcd2ed9
+
+	measure 'Cohort Retention %' = ```
+			VAR MonthOffset = SELECTEDVALUE ( 'Cohort Offset'[months_since_first_order] )
+			VAR CohortMonth = SELECTEDVALUE ( dim_customer[cohort_month] )
+			VAR TargetMonth = EDATE ( CohortMonth, MonthOffset )
+			VAR LastMonth = CALCULATE ( MAX ( dim_date[month_start_date] ), ALL ( dim_date ) )
+			VAR CohortSize =
+			    CALCULATE ( [Active Customers], ALL ( dim_date ) )
+			VAR StillOrdering =
+			    CALCULATE (
+			        [Active Customers],
+			        ALL ( dim_date ),
+			        dim_date[month_start_date] = TargetMonth
+			    )
+			RETURN
+			    IF (
+			        ISBLANK ( MonthOffset ) || ISBLANK ( CohortMonth ) || TargetMonth > LastMonth,
+			        BLANK (),
+			        DIVIDE ( StillOrdering + 0, CohortSize )
+			    )
+			```
+		formatString: 0.0%
+		lineageTag: f143c3fa-db5a-5b70-8cbe-c8116c9b89bc
+
+	measure 'Returned Units' = ```
+			CALCULATE (
+			    SUM ( fact_returns[returned_quantity] ),
+			    fact_returns[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: #,0
+		lineageTag: f126812a-5cbc-5aa1-9c66-742987382692
+
+	measure Refunds = ```
+			CALCULATE (
+			    SUM ( fact_returns[refund_usd] ),
+			    fact_returns[is_cancelled] = FALSE ()
+			)
+			```
+		formatString: \$#,0
+		lineageTag: cc9bfe02-2150-5e59-8af8-4c5dc5c61c64
+
+	measure 'Return Rate (Units)' = ```
+			DIVIDE ( [Returned Units], [Units Sold] )
+			```
+		formatString: 0.0%
+		lineageTag: e72a1b90-24ee-57d4-b158-81bb4fc8566b
+
+	measure 'Return Rate (Value)' = ```
+			DIVIDE ( [Refunds], [Revenue] )
+			```
+		formatString: 0.0%
+		lineageTag: 6f7aca48-c339-5a29-9ac4-519f1ad62169
+
+	measure 'Refunds by Return Month' = ```
+			CALCULATE (
+			    [Refunds],
+			    USERELATIONSHIP ( fact_returns[return_date_key], dim_date[date_key] )
+			)
+			```
+		formatString: \$#,0
+		lineageTag: 4efc9a01-c4b1-5d42-92a8-74f798b4e1ff
+
+	measure 'Returned Units by Return Month' = ```
+			CALCULATE (
+			    [Returned Units],
+			    USERELATIONSHIP ( fact_returns[return_date_key], dim_date[date_key] )
+			)
+			```
+		formatString: #,0
+		lineageTag: e308e19e-5fdb-5ed8-b748-af557cc4bdcd
+
+	measure 'Revenue YTD' = ```
+			TOTALYTD ( [Revenue], dim_date[date_day] )
+			```
+		formatString: \$#,0
+		lineageTag: ebf6ac9d-2a48-5335-b3a3-8191fff3b358
+
+	measure 'Units Sold YTD' = ```
+			TOTALYTD ( [Units Sold], dim_date[date_day] )
+			```
+		formatString: #,0
+		lineageTag: 76d718da-c081-54cd-88d9-a81a31238b22
+
+	measure 'Gross Margin YTD' = ```
+			TOTALYTD ( [Gross Margin], dim_date[date_day] )
+			```
+		formatString: \$#,0
+		lineageTag: c44ebf51-ff34-5029-826d-b0461c9fa7a2
+
+	measure 'Revenue FYTD' = ```
+			TOTALYTD ( [Revenue], dim_date[date_day], "01/31" )
+			```
+		formatString: \$#,0
+		lineageTag: d15fbcce-1b52-59c7-8f7a-5602d9a01348
+
+	measure 'Gross Margin FYTD' = ```
+			TOTALYTD ( [Gross Margin], dim_date[date_day], "01/31" )
+			```
+		formatString: \$#,0
+		lineageTag: 56d8a93f-43cd-5766-92ae-25d3d1ff2823
+
+	measure 'Revenue PY' = ```
+			CALCULATE ( [Revenue], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+			```
+		formatString: \$#,0
+		lineageTag: 9ec99566-da4c-5d33-bae0-e6215c3ba51f
+
+	measure 'Units Sold PY' = ```
+			CALCULATE ( [Units Sold], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+			```
+		formatString: #,0
+		lineageTag: 7b19b2f2-93b5-57b6-99a2-652c47c25baf
+
+	measure 'Gross Margin PY' = ```
+			CALCULATE ( [Gross Margin], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+			```
+		formatString: \$#,0
+		lineageTag: 321d66fd-de5d-5797-8ef5-09c3994c6f16
+
+	measure 'Average Order Value PY' = ```
+			CALCULATE ( [Average Order Value], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+			```
+		formatString: \$#,0.00
+		lineageTag: eac12599-1778-5514-9bc4-30ed6c4a6b70
+
+	measure 'Active Customers PY' = ```
+			CALCULATE ( [Active Customers], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+			```
+		formatString: #,0
+		lineageTag: f6806aee-914f-56b6-b29e-ee33e825706f
+
+	measure 'Orders PY' = ```
+			CALCULATE ( [Orders], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+			```
+		formatString: #,0
+		lineageTag: b3bc63bc-a285-5053-afc5-c154ab154358
+
+	measure 'Gross Margin % PY' = ```
+			CALCULATE ( [Gross Margin %], SAMEPERIODLASTYEAR ( dim_date[date_day] ) )
+			```
+		formatString: 0.0%
+		lineageTag: bea8ce98-db1f-5826-814e-5241c455a8b6
+
+	measure 'Has Full Prior Year' = ```
+			VAR FirstVisible = MIN ( dim_date[date_day] )
+			VAR FirstAvailable = CALCULATE ( MIN ( dim_date[date_day] ), ALL ( dim_date ) )
+			RETURN
+			    FirstVisible >= EDATE ( FirstAvailable, 12 )
+			```
+		isHidden
+		lineageTag: e40c4f0f-c94a-5252-8c34-a58c18600be9
+
+	measure 'Revenue YoY %' = ```
+			VAR PriorYear = [Revenue PY]
+			RETURN
+			    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Revenue] - PriorYear, PriorYear ) )
+			```
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: f34243c0-a745-53e6-b073-10059f0a7895
+
+	measure 'Units Sold YoY %' = ```
+			VAR PriorYear = [Units Sold PY]
+			RETURN
+			    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Units Sold] - PriorYear, PriorYear ) )
+			```
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: 2c6dd31d-6f15-5d36-bd50-92416f90ddaa
+
+	measure 'Gross Margin YoY %' = ```
+			VAR PriorYear = [Gross Margin PY]
+			RETURN
+			    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Gross Margin] - PriorYear, PriorYear ) )
+			```
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: 938db19a-bc8a-5d6a-acb7-ffee8b12c9a9
+
+	measure 'Average Order Value YoY %' = ```
+			VAR PriorYear = [Average Order Value PY]
+			RETURN
+			    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Average Order Value] - PriorYear, PriorYear ) )
+			```
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: 224cc092-3d7b-560a-8605-5aad4c2f4ccf
+
+	measure 'Active Customers YoY %' = ```
+			VAR PriorYear = [Active Customers PY]
+			RETURN
+			    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Active Customers] - PriorYear, PriorYear ) )
+			```
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: c584031d-b983-5056-892f-100f91b0e4fc
+
+	measure 'Orders YoY %' = ```
+			VAR PriorYear = [Orders PY]
+			RETURN
+			    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), DIVIDE ( [Orders] - PriorYear, PriorYear ) )
+			```
+		formatString: +0.0%;-0.0%;0.0%
+		lineageTag: 33071fba-43fa-54ca-88b4-3998c675fe05
+
+	measure 'Gross Margin % YoY pp' = ```
+			VAR PriorYear = [Gross Margin % PY]
+			RETURN
+			    IF ( ISBLANK ( PriorYear ) || NOT [Has Full Prior Year], BLANK (), ( [Gross Margin %] - PriorYear ) * 100 )
+			```
+		formatString: +0.0"pp";-0.0"pp";0.0"pp"
+		lineageTag: 59b6872e-6f69-5b6b-ac4e-6af31e8495a0
+
+	measure 'Revenue (Card)' = ```
+			FORMAT ( [Revenue], "$#,0,,.0M" )
+			```
+		lineageTag: 2cb1117b-e60b-5c27-9984-0d354ca419dc
+
+	measure 'YoY Arrow' = ```
+			VAR Growth = [Revenue YoY %]
+			RETURN
+			    SWITCH (
+			        TRUE (),
+			        ISBLANK ( Growth ), "",
+			        Growth > 0, "▲ " & FORMAT ( Growth, "0.0%" ),
+			        Growth < 0, "▼ " & FORMAT ( Growth, "0.0%" ),
+			        "– 0.0%"
+			    )
+			```
+		lineageTag: 51bbbad1-2366-50b7-8ed3-6b76255272e8
+
+	column Placeholder
+		dataType: string
+		isHidden
+		lineageTag: 6cc49b05-ca4f-523c-9e30-67c746f212c7
+		summarizeBy: none
+		sourceColumn: Placeholder
+
+	partition _Measures = m
+		mode: import
+		source = #table(type table [Placeholder = text], {})

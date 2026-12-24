@@ -1,0 +1,20 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/page/2.0.0/schema.json",
+  "name": "customers",
+  "displayName": "Customers",
+  "displayOption": "FitToPage",
+  "height": 720,
+  "width": 1280,
+  "visualInteractions": [
+    {
+      "source": "slicer_month",
+      "target": "column_new_returning",
+      "type": "NoFilter"
+    },
+    {
+      "source": "slicer_month",
+      "target": "matrix_cohort",
+      "type": "NoFilter"
+    }
+  ]
+}
